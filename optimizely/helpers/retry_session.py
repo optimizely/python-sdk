@@ -39,7 +39,8 @@ def create_retry_session(
 
     retry = Retry(total=retries,
                   backoff_factor=backoff_factor,
-                  status_forcelist=status_forcelist)
+                  status_forcelist=status_forcelist,
+                  allowed_methods=Retry.DEFAULT_ALLOWED_METHODS | {'POST'})
     adapter = HTTPAdapter(max_retries=retry)
 
     # http:// kept so retries still apply to user-configured http:// datafile URLs / event endpoints.
