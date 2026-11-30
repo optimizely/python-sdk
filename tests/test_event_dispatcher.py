@@ -11,10 +11,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from io import BytesIO
 from unittest import mock
 import json
 import unittest
 from requests import exceptions as request_exception
+from urllib3.response import HTTPResponse
 
 from optimizely import event_builder
 from optimizely import event_dispatcher
@@ -55,6 +57,23 @@ class EventDispatcherTest(unittest.TestCase):
             headers={'Content-Type': 'application/json'},
             timeout=EventDispatchConfig.REQUEST_TIMEOUT,
         )
+
+    def test_dispatch_event__retries_post_after_service_unavailable(self):
+        event = event_builder.Event(
+            'http://localhost/events', {'eventName': 'test_event'}, http_verb='POST',
+        )
+
+        with mock.patch(
+            'urllib3.connectionpool.HTTPConnectionPool._make_request',
+            side_effect=[
+                HTTPResponse(status=503, body=BytesIO(), preload_content=False),
+                HTTPResponse(status=200, body=BytesIO(), preload_content=False),
+            ],
+        ) as mock_request, mock.patch('logging.error') as mock_log_error:
+            event_dispatcher.EventDispatcher.dispatch_event(event)
+
+        self.assertEqual(mock_request.call_count, 2)
+        mock_log_error.assert_not_called()
 
     def test_dispatch_event__handle_request_exception(self):
         """ Test that dispatch event handles exceptions and logs error. """
