@@ -818,9 +818,11 @@ class DecisionService:
                         holdout_decisions.append(local_holdout)
                         continue
 
-                    # Get variation for experiment
+                    # Get variation for experiment. Pass a fresh list: get_variation returns the reasons it was
+                    # given plus its own, so passing the accumulated reasons and then extending would
+                    # duplicate them for every experiment rule (exponential growth in rule count).
                     variation_result = self.get_variation(
-                        project_config, experiment, user_context, user_profile_tracker, reasons, decide_options
+                        project_config, experiment, user_context, user_profile_tracker, [], decide_options
                     )
                     reasons.extend(variation_result['reasons'])
 
