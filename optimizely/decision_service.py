@@ -26,6 +26,7 @@ from .helpers import validator
 from .optimizely_user_context import OptimizelyUserContext, UserAttributes
 from .user_profile import UserProfile, UserProfileService, UserProfileTracker
 from .cmab.cmab_service import DefaultCmabService, CmabDecision
+from .cmab.cmab_client import is_supported_cmab_region
 from optimizely.helpers.enums import Errors
 
 if TYPE_CHECKING:
@@ -164,6 +165,16 @@ class DecisionService:
             message = f'User "{user_context.user_id}" not in CMAB experiment ' \
                       f'"{experiment.key}" due to traffic allocation.'
             self.logger.info(message)
+            decide_reasons.append(message)
+            return {
+                "error": False,
+                "result": None,
+                "reasons": decide_reasons,
+            }
+
+        if experiment.cmab and experiment.cmab.get('useRegion') and not is_supported_cmab_region(project_config.region):
+            message = Errors.CMAB_UNSUPPORTED_REGION.format(project_config.region, experiment.key)
+            self.logger.error(message)
             decide_reasons.append(message)
             return {
                 "error": False,

@@ -1,4 +1,4 @@
-# Copyright 2016-2019, 2021, Optimizely
+# Copyright 2016-2019, 2021, 2026, Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -188,10 +188,108 @@ class ConfigTest(base.BaseTest):
         project_config = opt_obj.config_manager.get_config()
 
         experiment = project_config.get_experiment_from_key('test_experiment')
-        self.assertEqual(experiment.cmab, {'attributeIds': ['808797688', '808797689'], 'trafficAllocation': 4000})
+        self.assertEqual(
+            experiment.cmab,
+            {'attributeIds': ['808797688', '808797689'], 'trafficAllocation': 4000, 'useRegion': False}
+        )
 
         experiment_2 = project_config.get_experiment_from_key('test_experiment_2')
         self.assertIsNone(experiment_2.cmab)
+
+    def test_region_cmab_field_population(self):
+        """ Test that regionCmab is folded into the cmab field with useRegion set to True."""
+
+        config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+        config_dict['region'] = 'EU'
+        config_dict['experiments'][0]['regionCmab'] = {
+            'attributeIds': ['808797688', '808797689'], 'trafficAllocation': 4000
+        }
+        config_dict['experiments'][0]['trafficAllocation'] = []
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        project_config = opt_obj.config_manager.get_config()
+
+        experiment = project_config.get_experiment_from_key('test_experiment')
+        self.assertEqual(
+            experiment.cmab,
+            {'attributeIds': ['808797688', '808797689'], 'trafficAllocation': 4000, 'useRegion': True}
+        )
+        self.assertFalse(hasattr(experiment, 'regionCmab'))
+        self.assertEqual(
+            {'attributeIds': ['808797688', '808797689'], 'trafficAllocation': 4000},
+            project_config.experiments[0]['regionCmab']
+        )
+
+        experiment_2 = project_config.get_experiment_from_key('test_experiment_2')
+        self.assertIsNone(experiment_2.cmab)
+
+    def test_region_cmab_takes_precedence_over_cmab(self):
+        """ Test that regionCmab is used when an experiment has both cmab and regionCmab."""
+
+        config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+        config_dict['experiments'][0]['cmab'] = {'attributeIds': ['808797688'], 'trafficAllocation': 1000}
+        config_dict['experiments'][0]['regionCmab'] = {'attributeIds': ['808797689'], 'trafficAllocation': 7000}
+        config_dict['experiments'][0]['trafficAllocation'] = []
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        project_config = opt_obj.config_manager.get_config()
+
+        experiment = project_config.get_experiment_from_key('test_experiment')
+        self.assertEqual(
+            experiment.cmab,
+            {'attributeIds': ['808797689'], 'trafficAllocation': 7000, 'useRegion': True}
+        )
+        self.assertFalse(hasattr(experiment, 'regionCmab'))
+
+    def test_null_region_cmab_falls_back_to_cmab(self):
+        """ Test that a null regionCmab is ignored and cmab is used with useRegion set to False."""
+
+        config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+        config_dict['region'] = 'EU'
+        config_dict['experiments'][0]['cmab'] = {'attributeIds': ['808797688'], 'trafficAllocation': 1000}
+        config_dict['experiments'][0]['regionCmab'] = None
+        config_dict['experiments'][0]['trafficAllocation'] = []
+        config_dict['experiments'][1]['regionCmab'] = None
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        project_config = opt_obj.config_manager.get_config()
+
+        experiment = project_config.get_experiment_from_key('test_experiment')
+        self.assertEqual(
+            {'attributeIds': ['808797688'], 'trafficAllocation': 1000, 'useRegion': False},
+            experiment.cmab
+        )
+        self.assertFalse(hasattr(experiment, 'regionCmab'))
+        self.assertIsNone(project_config.get_experiment_from_key('test_experiment_2').cmab)
+
+    def test_region_cmab_in_group_and_rollout_experiments(self):
+        """ Test that regionCmab is parsed for group and rollout experiments."""
+
+        config_dict = copy.deepcopy(self.config_dict_with_features)
+        region_cmab = {'attributeIds': ['808797688'], 'trafficAllocation': 5000}
+        config_dict['groups'][0]['experiments'][0]['regionCmab'] = copy.deepcopy(region_cmab)
+        config_dict['rollouts'][1]['experiments'][0]['regionCmab'] = copy.deepcopy(region_cmab)
+        config_dict['rollouts'][1]['experiments'][1]['cmab'] = copy.deepcopy(region_cmab)
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        project_config = opt_obj.config_manager.get_config()
+        expected_region_cmab = {'attributeIds': ['808797688'], 'trafficAllocation': 5000, 'useRegion': True}
+
+        group_experiment = project_config.get_experiment_from_id('32222')
+        self.assertEqual(expected_region_cmab, group_experiment.cmab)
+        self.assertFalse(hasattr(group_experiment, 'regionCmab'))
+
+        rollout_experiment = project_config.get_experiment_from_id('211127')
+        self.assertEqual(expected_region_cmab, rollout_experiment.cmab)
+        self.assertFalse(hasattr(rollout_experiment, 'regionCmab'))
+
+        rollout_experiments = project_config.get_rollout_experiments(project_config.get_rollout_from_id('211111'))
+        self.assertEqual(expected_region_cmab, rollout_experiments[0].cmab)
+        self.assertEqual(
+            {'attributeIds': ['808797688'], 'trafficAllocation': 5000, 'useRegion': False},
+            rollout_experiments[1].cmab
+        )
+        self.assertIsNone(rollout_experiments[2].cmab)
 
     def test_init__with_v4_datafile(self):
         """ Test that on creating object, properties are initiated correctly for version 4 datafile. """

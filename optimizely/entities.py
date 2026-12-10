@@ -1,4 +1,4 @@
-# Copyright 2016-2022, Optimizely
+# Copyright 2016-2022, 2026, Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -16,7 +16,9 @@ from typing import TYPE_CHECKING, Any, Optional, Sequence, Final
 
 if TYPE_CHECKING:
     # prevent circular dependenacy by skipping import at runtime
-    from .helpers.types import ExperimentDict, TrafficAllocation, VariableDict, VariationDict, CmabDict
+    from .helpers.types import (
+        ExperimentDict, TrafficAllocation, VariableDict, VariationDict, CmabDict, ExperimentCmabDict
+    )
 
 
 class BaseEntity:
@@ -82,6 +84,7 @@ class Experiment(BaseEntity):
         groupPolicy: Optional[str] = None,
         cmab: Optional[CmabDict] = None,
         type: Optional[str] = None,
+        regionCmab: Optional[CmabDict] = None,
         **kwargs: Any
     ):
         self.id = id
@@ -95,7 +98,11 @@ class Experiment(BaseEntity):
         self.layerId = layerId
         self.groupId = groupId
         self.groupPolicy = groupPolicy
-        self.cmab = cmab
+        self.cmab: Optional[ExperimentCmabDict] = None
+        if regionCmab:
+            self.cmab = {**regionCmab, 'useRegion': True}
+        elif cmab:
+            self.cmab = {**cmab, 'useRegion': False}
         self.type = type
 
     def get_audience_conditions_or_ids(self) -> Sequence[str | list[str]]:

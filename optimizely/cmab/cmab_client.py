@@ -1,4 +1,4 @@
-# Copyright 2025 Optimizely
+# Copyright 2025-2026 Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -14,7 +14,7 @@ import json
 import time
 import requests
 import math
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Final
 from optimizely import logger as _logging
 from optimizely.helpers.enums import Errors
 from optimizely.exceptions import CmabFetchError, CmabInvalidResponseError
@@ -26,6 +26,23 @@ DEFAULT_MAX_BACKOFF = 10  # in seconds
 DEFAULT_BACKOFF_MULTIPLIER = 2.0
 MAX_WAIT_TIME = 10.0
 DEFAULT_PREDICTION_ENDPOINT = "https://prediction.cmab.optimizely.com/predict/{}"
+EU_PREDICTION_ENDPOINT: Final = "https://eu.prediction.cmab.optimizely.com/predict/{}"
+DEFAULT_CMAB_REGION: Final = 'US'
+EU_CMAB_REGION: Final = 'EU'
+CMAB_PREDICTION_ENDPOINTS: Final[Dict[str, str]] = {
+    DEFAULT_CMAB_REGION: DEFAULT_PREDICTION_ENDPOINT,
+    EU_CMAB_REGION: EU_PREDICTION_ENDPOINT,
+}
+
+
+def get_cmab_prediction_endpoint(region: Optional[str]) -> Optional[str]:
+    """Return the endpoint template for the region (case-insensitive), or None if it is unsupported."""
+    normalized_region = str(region).upper() if region else DEFAULT_CMAB_REGION
+    return CMAB_PREDICTION_ENDPOINTS.get(normalized_region)
+
+
+def is_supported_cmab_region(region: Optional[str]) -> bool:
+    return get_cmab_prediction_endpoint(region) is not None
 
 
 class CmabRetryConfig:
@@ -63,11 +80,12 @@ class DefaultCmabClient:
             logger (Optional[_logging.Logger]): Logger for logging messages.
             prediction_endpoint (Optional[str]): Custom prediction endpoint URL template.
                                                   Use {} as placeholder for rule_id.
+                                                  When set, it is used for every region.
         """
         self.http_client = http_client or requests.Session()
         self.retry_config = retry_config
         self.logger = _logging.adapt_logger(logger or _logging.NoOpLogger())
-        self.prediction_endpoint = prediction_endpoint or DEFAULT_PREDICTION_ENDPOINT
+        self.prediction_endpoint: Optional[str] = prediction_endpoint or None
 
     def fetch_decision(
         self,
@@ -75,7 +93,8 @@ class DefaultCmabClient:
         user_id: str,
         attributes: Dict[str, Any],
         cmab_uuid: str,
-        timeout: float = MAX_WAIT_TIME
+        timeout: float = MAX_WAIT_TIME,
+        region: str = DEFAULT_CMAB_REGION
     ) -> str:
         """Fetch a decision from the CMAB prediction service.
 
@@ -85,11 +104,18 @@ class DefaultCmabClient:
             attributes (Dict[str, Any]): User attributes for the request.
             cmab_uuid (str): Unique identifier for the CMAB request.
             timeout (float): Maximum wait time for request to respond in seconds. Defaults to 10 seconds.
+            region (str): Region whose prediction endpoint is used when no custom prediction endpoint
+                          was configured. Defaults to 'US'.
 
         Returns:
             str: The variation ID.
         """
-        url = self.prediction_endpoint.format(rule_id)
+        endpoint = (
+            self.prediction_endpoint
+            or get_cmab_prediction_endpoint(region)
+            or DEFAULT_PREDICTION_ENDPOINT
+        )
+        url = endpoint.format(rule_id)
         cmab_attributes = [
             {"id": key, "value": value, "type": "custom_attribute"}
             for key, value in attributes.items()

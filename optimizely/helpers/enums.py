@@ -1,4 +1,4 @@
-# Copyright 2016-2021, Optimizely
+# Copyright 2016-2021, 2026, Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -126,6 +126,7 @@ class Errors:
     CMAB_FETCH_FAILED: Final = 'CMAB decision fetch failed with status: {}.'
     INVALID_CMAB_FETCH_RESPONSE: Final = 'Invalid CMAB fetch response.'
     CMAB_FETCH_FAILED_DETAILED: Final = 'Failed to fetch CMAB data for experiment {}.'
+    CMAB_UNSUPPORTED_REGION: Final = 'Region {} is not supported for cmab experiment {}.'
 
 
 class ForcedDecisionLogs:

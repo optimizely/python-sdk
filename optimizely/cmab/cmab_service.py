@@ -1,4 +1,4 @@
-# Copyright 2025 Optimizely
+# Copyright 2025-2026 Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -16,7 +16,7 @@ import hashlib
 import threading
 
 from typing import Optional, List, TypedDict, Tuple
-from optimizely.cmab.cmab_client import DefaultCmabClient
+from optimizely.cmab.cmab_client import DefaultCmabClient, DEFAULT_CMAB_REGION
 from optimizely.odp.lru_cache import LRUCache
 from optimizely.optimizely_user_context import OptimizelyUserContext, UserAttributes
 from optimizely.project_config import ProjectConfig
@@ -78,6 +78,7 @@ class DefaultCmabService:
                       rule_id: str, options: List[str]) -> Tuple[CmabDecision, List[str]]:
 
         filtered_attributes = self._filter_attributes(project_config, user_context, rule_id)
+        region = self._get_region(project_config, rule_id)
         reasons = []
 
         if OptimizelyDecideOption.IGNORE_CMAB_CACHE in options:
@@ -85,7 +86,7 @@ class DefaultCmabService:
             if self.logger:
                 self.logger.debug(reason)
             reasons.append(reason)
-            cmab_decision = self._fetch_decision(rule_id, user_context.user_id, filtered_attributes)
+            cmab_decision = self._fetch_decision(rule_id, user_context.user_id, filtered_attributes, region)
             return cmab_decision, reasons
 
         if OptimizelyDecideOption.RESET_CMAB_CACHE in options:
@@ -131,7 +132,7 @@ class DefaultCmabService:
                 self.logger.debug(reason)
             reasons.append(reason)
 
-        cmab_decision = self._fetch_decision(rule_id, user_context.user_id, filtered_attributes)
+        cmab_decision = self._fetch_decision(rule_id, user_context.user_id, filtered_attributes, region)
         reason = f"CMAB decision is {cmab_decision}"
         if self.logger:
             self.logger.debug(reason)
@@ -144,11 +145,18 @@ class DefaultCmabService:
         })
         return cmab_decision, reasons
 
-    def _fetch_decision(self, rule_id: str, user_id: str, attributes: UserAttributes) -> CmabDecision:
+    def _fetch_decision(self, rule_id: str, user_id: str, attributes: UserAttributes, region: str) -> CmabDecision:
         cmab_uuid = str(uuid.uuid4())
-        variation_id = self.cmab_client.fetch_decision(rule_id, user_id, attributes, cmab_uuid)
+        variation_id = self.cmab_client.fetch_decision(rule_id, user_id, attributes, cmab_uuid, region=region)
         cmab_decision = CmabDecision(variation_id=variation_id, cmab_uuid=cmab_uuid)
         return cmab_decision
+
+    def _get_region(self, project_config: ProjectConfig, rule_id: str) -> str:
+        experiment = project_config.experiment_id_map.get(rule_id)
+        # Non-regional CMAB experiments always run in the default region, whatever the datafile region is.
+        if experiment and experiment.cmab and experiment.cmab.get('useRegion'):
+            return project_config.region
+        return DEFAULT_CMAB_REGION
 
     def _filter_attributes(self, project_config: ProjectConfig,
                            user_context: OptimizelyUserContext, rule_id: str) -> UserAttributes:

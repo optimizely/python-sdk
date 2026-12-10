@@ -1,4 +1,4 @@
-# Copyright 2016-2021, Optimizely
+# Copyright 2016-2021, 2026, Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -5824,3 +5824,90 @@ class OptimizelyWithLoggingTest(base.BaseTest):
         metadata = dispatched_event.params['visitors'][0]['snapshots'][0]['decisions'][0]['metadata']
         self.assertIn('cmab_uuid', metadata)
         self.assertEqual(metadata['cmab_uuid'], expected_cmab_uuid)
+
+    def test_init__cmab_client_uses_prediction_endpoint_from_sdk_settings(self):
+        custom_endpoint = 'https://custom.prediction.example.com/predict/{}'
+        opt_obj = optimizely.Optimizely(
+            json.dumps(self.config_dict_with_features),
+            settings=OptimizelySdkSettings(cmab_prediction_endpoint=custom_endpoint)
+        )
+
+        self.assertEqual(custom_endpoint, opt_obj.cmab_client.prediction_endpoint)
+        opt_obj.close()
+
+    def test_init__cmab_client_prediction_endpoint_is_none_without_sdk_settings_endpoint(self):
+        opt_obj = optimizely.Optimizely(json.dumps(self.config_dict_with_features))
+
+        self.assertIsNone(opt_obj.cmab_client.prediction_endpoint)
+        opt_obj.close()
+
+    def _decide_with_cmab_rule(self, cmab_field, region=None, settings=None, logger=None):
+        config_dict = json.loads(json.dumps(self.config_dict_with_features))
+        if region is not None:
+            config_dict['region'] = region
+        config_dict['experiments'][0][cmab_field] = {'attributeIds': [], 'trafficAllocation': 10000}
+        config_dict['experiments'][0]['trafficAllocation'] = []
+        config_dict['featureFlags'][0]['rolloutId'] = '211111'
+        config_dict['rollouts'][1]['experiments'][2]['trafficAllocation'] = [
+            {'entityId': '211149', 'endOfRange': 10000}
+        ]
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict), settings=settings, logger=logger)
+        mock_response = mock.Mock(status_code=200)
+        mock_response.json.return_value = {'predictions': [{'variation_id': '111129'}]}
+
+        with mock.patch.object(opt_obj.cmab_client.http_client, 'post', return_value=mock_response) as mock_post:
+            decision = opt_obj.create_user_context('test_user').decide(
+                'test_feature_in_experiment', ['DISABLE_DECISION_EVENT', 'INCLUDE_REASONS']
+            )
+        opt_obj.close()
+        return decision, mock_post
+
+    def _assert_cmab_rule_decided_via(self, decision, mock_post, expected_url):
+        self.assertTrue(decision.enabled)
+        self.assertEqual('test_experiment', decision.rule_key)
+        self.assertEqual('variation', decision.variation_key)
+        mock_post.assert_called_once()
+        self.assertEqual(expected_url, mock_post.call_args[0][0])
+
+    def test_decide__regional_cmab_rule_fetches_from_region_endpoint(self):
+        cases = [
+            (None, 'https://prediction.cmab.optimizely.com/predict/111127'),
+            ('US', 'https://prediction.cmab.optimizely.com/predict/111127'),
+            ('EU', 'https://eu.prediction.cmab.optimizely.com/predict/111127'),
+            ('eu', 'https://eu.prediction.cmab.optimizely.com/predict/111127'),
+        ]
+        for region, expected_url in cases:
+            with self.subTest(region=region):
+                decision, mock_post = self._decide_with_cmab_rule('regionCmab', region=region)
+
+                self._assert_cmab_rule_decided_via(decision, mock_post, expected_url)
+
+    def test_decide__legacy_cmab_rule_fetches_from_us_endpoint_in_eu_region(self):
+        decision, mock_post = self._decide_with_cmab_rule('cmab', region='EU')
+
+        self._assert_cmab_rule_decided_via(
+            decision, mock_post, 'https://prediction.cmab.optimizely.com/predict/111127'
+        )
+
+    def test_decide__regional_cmab_rule_uses_custom_prediction_endpoint_in_eu_region(self):
+        decision, mock_post = self._decide_with_cmab_rule(
+            'regionCmab',
+            region='EU',
+            settings=OptimizelySdkSettings(cmab_prediction_endpoint='https://custom.prediction.example.com/predict/{}')
+        )
+
+        self._assert_cmab_rule_decided_via(
+            decision, mock_post, 'https://custom.prediction.example.com/predict/111127'
+        )
+
+    def test_decide__regional_cmab_rule_in_unsupported_region_falls_through_to_next_rule(self):
+        mock_logger = mock.Mock()
+
+        decision, mock_post = self._decide_with_cmab_rule('regionCmab', region='AP', logger=mock_logger)
+
+        mock_post.assert_not_called()
+        mock_logger.error.assert_called_once_with('Region AP is not supported for cmab experiment test_experiment.')
+        self.assertIn('Region AP is not supported for cmab experiment test_experiment.', decision.reasons)
+        self.assertTrue(decision.enabled)
+        self.assertEqual('211147', decision.rule_key)
+        self.assertEqual('211149', decision.variation_key)
