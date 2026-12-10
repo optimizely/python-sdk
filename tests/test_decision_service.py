@@ -20,6 +20,7 @@ from optimizely import entities
 from optimizely import optimizely
 from optimizely import optimizely_user_context
 from optimizely import user_profile
+from optimizely.decision.optimizely_decide_option import OptimizelyDecideOption
 from optimizely.helpers import enums
 from . import base
 
@@ -2008,3 +2009,58 @@ class FeatureFlagDecisionTests(base.BaseTest):
         mock_config_logging.debug.assert_called_with(
             'Assigned bucket 4000 to user with bucketing ID "test_user".')
         mock_generate_bucket_value.assert_called_with("test_user211147")
+
+
+class DecisionReasonsAccumulationTest(base.BaseTest):
+    """Regression tests: reasons gathered for earlier experiment rules must not be re-appended for every later
+    rule. Re-appending doubled the reasons list per experiment rule, so latency and memory grew exponentially
+    with the number of experiment rules on a flag (even when INCLUDE_REASONS was not requested)."""
+
+    @staticmethod
+    def _datafile_with_experiments(num_experiments):
+        experiments, audiences = [], []
+        for i in range(num_experiments):
+            audience_id = str(9000 + i)
+            # The user never matches these audiences, so every experiment rule is evaluated.
+            audiences.append({
+                'id': audience_id, 'name': f'audience_{i}',
+                'conditions': ['and', {'type': 'custom_attribute', 'name': 'plan', 'match': 'exact',
+                                       'value': f'plan_{i}'}],
+            })
+            experiments.append({
+                'id': str(5000 + i), 'key': f'exp_{i}', 'layerId': str(6000 + i), 'status': 'Running',
+                'audienceIds': [audience_id], 'audienceConditions': ['or', audience_id], 'forcedVariations': {},
+                'variations': [{'id': str(7000 + i), 'key': f'on_{i}', 'featureEnabled': True, 'variables': []}],
+                'trafficAllocation': [{'entityId': str(7000 + i), 'endOfRange': 10000}],
+            })
+        everyone_else = {
+            'id': '8000', 'key': 'everyone_else', 'layerId': '8001', 'status': 'Running', 'audienceIds': [],
+            'forcedVariations': {},
+            'variations': [{'id': '8002', 'key': 'off', 'featureEnabled': False, 'variables': []}],
+            'trafficAllocation': [{'entityId': '8002', 'endOfRange': 10000}],
+        }
+        return {
+            'version': '4', 'projectId': '1', 'accountId': '1', 'revision': '1', 'anonymizeIP': True,
+            'botFiltering': False, 'attributes': [{'id': '1001', 'key': 'plan'}], 'audiences': [],
+            'typedAudiences': audiences, 'events': [], 'groups': [], 'experiments': experiments,
+            'rollouts': [{'id': '3000', 'experiments': [everyone_else]}],
+            'featureFlags': [{'id': '2000', 'key': 'flag', 'rolloutId': '3000',
+                              'experimentIds': [e['id'] for e in experiments], 'variables': []}],
+        }
+
+    def _decide_reasons(self, num_experiments):
+        opt_obj = optimizely.Optimizely(json.dumps(self._datafile_with_experiments(num_experiments)))
+        user = opt_obj.create_user_context('test_user', {'plan': 'enterprise'})
+        decision = user.decide('flag', [OptimizelyDecideOption.INCLUDE_REASONS])
+        self.assertEqual('everyone_else', decision.rule_key)
+        return decision.reasons
+
+    def test_decide__reasons_are_not_duplicated_across_experiment_rules(self):
+        reasons = self._decide_reasons(5)
+        self.assertEqual(len(reasons), len(set(reasons)), 'decision reasons contain duplicates')
+
+    def test_decide__reasons_grow_linearly_with_experiment_rules(self):
+        one, two, twenty = (len(self._decide_reasons(n)) for n in (1, 2, 20))
+        per_rule = two - one
+        self.assertGreater(per_rule, 0)
+        self.assertEqual(one + 19 * per_rule, twenty)
