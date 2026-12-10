@@ -1,4 +1,4 @@
-# Copyright 2016-2021, Optimizely
+# Copyright 2016-2021, 2026, Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -29,6 +29,7 @@ from optimizely import optimizely_config
 from optimizely.odp.odp_config import OdpConfigState
 from optimizely import project_config
 from optimizely import version
+from optimizely.decision.optimizely_decide_option import OptimizelyDecideOption
 from optimizely.event.event_factory import EventFactory
 from optimizely.helpers import enums
 from optimizely.helpers.sdk_settings import OptimizelySdkSettings
@@ -5824,3 +5825,210 @@ class OptimizelyWithLoggingTest(base.BaseTest):
         metadata = dispatched_event.params['visitors'][0]['snapshots'][0]['decisions'][0]['metadata']
         self.assertIn('cmab_uuid', metadata)
         self.assertEqual(metadata['cmab_uuid'], expected_cmab_uuid)
+
+    def _build_cmab_region_datafile(self, region, cmab_field):
+        datafile = {
+            'version': '4',
+            'accountId': '12001',
+            'projectId': '111001',
+            'revision': '1',
+            'events': [],
+            'attributes': [{'id': '808797688', 'key': 'age'}],
+            'audiences': [],
+            'groups': [],
+            'experiments': [
+                {
+                    'id': '111127',
+                    'key': 'cmab_experiment',
+                    'status': 'Running',
+                    'layerId': '111182',
+                    'audienceIds': [],
+                    'forcedVariations': {},
+                    'trafficAllocation': [],
+                    'variations': [
+                        {'id': '111128', 'key': 'control', 'featureEnabled': False},
+                        {'id': '111129', 'key': 'treatment', 'featureEnabled': True},
+                    ],
+                    cmab_field: {'attributeIds': ['808797688'], 'trafficAllocation': 10000},
+                },
+            ],
+            'rollouts': [
+                {
+                    'id': '211111',
+                    'experiments': [
+                        {
+                            'id': '211127',
+                            'key': 'everyone_else_rule',
+                            'status': 'Running',
+                            'layerId': '211111',
+                            'audienceIds': [],
+                            'forcedVariations': {},
+                            'trafficAllocation': [{'entityId': '211129', 'endOfRange': 10000}],
+                            'variations': [{'id': '211129', 'key': 'rollout_variation', 'featureEnabled': True}],
+                        },
+                    ],
+                },
+            ],
+            'featureFlags': [
+                {
+                    'id': '91111',
+                    'key': 'cmab_flag',
+                    'experimentIds': ['111127'],
+                    'rolloutId': '211111',
+                    'variables': [],
+                },
+            ],
+        }
+        if region is not None:
+            datafile['region'] = region
+        return datafile
+
+    def _decide_cmab_flag(self, datafile, settings=None):
+        opt_obj = optimizely.Optimizely(json.dumps(datafile), settings=settings)
+        mock_response = mock.MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {'predictions': [{'variation_id': '111129'}]}
+
+        with mock.patch.object(opt_obj.cmab_client.http_client, 'post', return_value=mock_response) as mock_post:
+            user_context = opt_obj.create_user_context('test_user', {'age': 25})
+            decision = user_context.decide(
+                'cmab_flag',
+                [OptimizelyDecideOption.DISABLE_DECISION_EVENT, OptimizelyDecideOption.INCLUDE_REASONS]
+            )
+        opt_obj.close()
+        return decision, mock_post
+
+    def test_decide__region_cmab_experiment_in_eu_region_uses_eu_endpoint(self):
+        """Test that a regionCmab experiment in an EU datafile fetches from the EU prediction endpoint."""
+        decision, mock_post = self._decide_cmab_flag(self._build_cmab_region_datafile('EU', 'regionCmab'))
+
+        mock_post.assert_called_once_with(
+            'https://eu.prediction.cmab.optimizely.com/predict/111127',
+            data=mock.ANY,
+            headers={'Content-Type': 'application/json'},
+            timeout=10.0
+        )
+        request_body = json.loads(mock_post.call_args.kwargs['data'])
+        self.assertEqual(
+            [{'id': '808797688', 'value': 25, 'type': 'custom_attribute'}],
+            request_body['instances'][0]['attributes']
+        )
+        self.assertEqual('treatment', decision.variation_key)
+        self.assertEqual('cmab_experiment', decision.rule_key)
+
+    def test_decide__region_cmab_experiment_in_lowercase_eu_region_uses_eu_endpoint(self):
+        """Test that the datafile region is matched case-insensitively."""
+        decision, mock_post = self._decide_cmab_flag(self._build_cmab_region_datafile('eu', 'regionCmab'))
+
+        mock_post.assert_called_once_with(
+            'https://eu.prediction.cmab.optimizely.com/predict/111127',
+            data=mock.ANY,
+            headers={'Content-Type': 'application/json'},
+            timeout=10.0
+        )
+        self.assertEqual('treatment', decision.variation_key)
+
+    def test_decide__region_cmab_experiment_without_region_uses_default_endpoint(self):
+        """Test that a regionCmab experiment in a datafile without region fetches from the default endpoint."""
+        decision, mock_post = self._decide_cmab_flag(self._build_cmab_region_datafile(None, 'regionCmab'))
+
+        mock_post.assert_called_once_with(
+            'https://prediction.cmab.optimizely.com/predict/111127',
+            data=mock.ANY,
+            headers={'Content-Type': 'application/json'},
+            timeout=10.0
+        )
+        self.assertEqual('treatment', decision.variation_key)
+
+    def test_decide__cmab_experiment_in_eu_region_uses_default_endpoint(self):
+        """Test that a cmab experiment ignores the datafile region and fetches from the default endpoint."""
+        decision, mock_post = self._decide_cmab_flag(self._build_cmab_region_datafile('EU', 'cmab'))
+
+        mock_post.assert_called_once_with(
+            'https://prediction.cmab.optimizely.com/predict/111127',
+            data=mock.ANY,
+            headers={'Content-Type': 'application/json'},
+            timeout=10.0
+        )
+        self.assertEqual('treatment', decision.variation_key)
+        self.assertEqual('cmab_experiment', decision.rule_key)
+
+    def test_decide__cmab_experiment_in_unsupported_region_is_not_skipped(self):
+        """Test that a cmab experiment is still decided by CMAB when the datafile region is unsupported."""
+        decision, mock_post = self._decide_cmab_flag(self._build_cmab_region_datafile('AP', 'cmab'))
+
+        mock_post.assert_called_once_with(
+            'https://prediction.cmab.optimizely.com/predict/111127',
+            data=mock.ANY,
+            headers={'Content-Type': 'application/json'},
+            timeout=10.0
+        )
+        self.assertEqual('treatment', decision.variation_key)
+        self.assertEqual('cmab_experiment', decision.rule_key)
+
+    def test_decide__region_cmab_experiment_in_unsupported_region_falls_through_to_next_rule(self):
+        """Test that a regionCmab experiment in an unsupported region is skipped without any CMAB request."""
+        decision, mock_post = self._decide_cmab_flag(self._build_cmab_region_datafile('AP', 'regionCmab'))
+
+        mock_post.assert_not_called()
+        self.assertEqual('rollout_variation', decision.variation_key)
+        self.assertEqual('everyone_else_rule', decision.rule_key)
+        self.assertTrue(decision.enabled)
+        self.assertIn(
+            'CMAB experiment "cmab_experiment" is not supported in region "AP". Skipping CMAB decision.',
+            decision.reasons
+        )
+
+    def test_decide__custom_endpoint_overrides_region_endpoint(self):
+        """Test that a custom prediction endpoint is used for regionCmab and cmab experiments in any region."""
+        settings = OptimizelySdkSettings(cmab_prediction_endpoint='https://custom.endpoint.com/predict/{}')
+
+        for region, cmab_field in [('EU', 'regionCmab'), ('US', 'regionCmab'), ('EU', 'cmab')]:
+            with self.subTest(region=region, cmab_field=cmab_field):
+                decision, mock_post = self._decide_cmab_flag(
+                    self._build_cmab_region_datafile(region, cmab_field), settings=settings
+                )
+
+                mock_post.assert_called_once_with(
+                    'https://custom.endpoint.com/predict/111127',
+                    data=mock.ANY,
+                    headers={'Content-Type': 'application/json'},
+                    timeout=10.0
+                )
+                self.assertEqual('treatment', decision.variation_key)
+
+    def test_decide__custom_endpoint_does_not_override_unsupported_region_skip(self):
+        """Test that a regionCmab experiment in an unsupported region is skipped even with a custom endpoint."""
+        settings = OptimizelySdkSettings(cmab_prediction_endpoint='https://custom.endpoint.com/predict/{}')
+
+        decision, mock_post = self._decide_cmab_flag(
+            self._build_cmab_region_datafile('AP', 'regionCmab'), settings=settings
+        )
+
+        mock_post.assert_not_called()
+        self.assertEqual('rollout_variation', decision.variation_key)
+        self.assertEqual('everyone_else_rule', decision.rule_key)
+
+    def test_decide__forced_decision_beats_unsupported_region_skip(self):
+        """Test that a forced decision on a regionCmab rule wins over the unsupported region skip."""
+        opt_obj = optimizely.Optimizely(json.dumps(self._build_cmab_region_datafile('AP', 'regionCmab')))
+        user_context = opt_obj.create_user_context('test_user', {'age': 25})
+        user_context.set_forced_decision(
+            user_context.OptimizelyDecisionContext('cmab_flag', 'cmab_experiment'),
+            user_context.OptimizelyForcedDecision('treatment')
+        )
+
+        with mock.patch.object(opt_obj.cmab_client.http_client, 'post') as mock_post:
+            decision = user_context.decide(
+                'cmab_flag',
+                [OptimizelyDecideOption.DISABLE_DECISION_EVENT, OptimizelyDecideOption.INCLUDE_REASONS]
+            )
+        opt_obj.close()
+
+        mock_post.assert_not_called()
+        self.assertEqual('treatment', decision.variation_key)
+        self.assertEqual('cmab_experiment', decision.rule_key)
+        self.assertNotIn(
+            'CMAB experiment "cmab_experiment" is not supported in region "AP". Skipping CMAB decision.',
+            decision.reasons
+        )
