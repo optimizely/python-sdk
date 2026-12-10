@@ -1,4 +1,4 @@
-# Copyright 2025, Optimizely
+# Copyright 2025-2026, Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -13,7 +13,16 @@
 import unittest
 import json
 from unittest.mock import MagicMock, patch, call
-from optimizely.cmab.cmab_client import DefaultCmabClient, CmabRetryConfig
+from optimizely.cmab.cmab_client import (
+    CMAB_PREDICTION_ENDPOINTS,
+    DEFAULT_CMAB_REGION,
+    DEFAULT_PREDICTION_ENDPOINT,
+    EU_PREDICTION_ENDPOINT,
+    CmabRetryConfig,
+    DefaultCmabClient,
+    get_cmab_prediction_endpoint,
+    is_supported_cmab_region,
+)
 from requests.exceptions import RequestException
 from optimizely.helpers.enums import Errors
 from optimizely.exceptions import CmabFetchError, CmabInvalidResponseError
@@ -323,3 +332,230 @@ class TestDefaultCmabClient(unittest.TestCase):
             headers=self.expected_headers,
             timeout=10.0
         )
+
+    def _mock_success_response(self, variation_id='abc123'):
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {
+            'predictions': [{'variation_id': variation_id}]
+        }
+        return mock_response
+
+    def test_client_without_custom_endpoint_has_no_prediction_endpoint(self):
+        """Test that prediction_endpoint is None when no custom endpoint is supplied."""
+        client = DefaultCmabClient(http_client=self.mock_http_client, logger=self.mock_logger)
+
+        self.assertIsNone(client.prediction_endpoint)
+
+    def test_client_with_empty_custom_endpoint_has_no_prediction_endpoint(self):
+        """Test that an empty custom endpoint is treated as not supplied."""
+        client = DefaultCmabClient(
+            http_client=self.mock_http_client,
+            logger=self.mock_logger,
+            prediction_endpoint=""
+        )
+
+        self.assertIsNone(client.prediction_endpoint)
+
+    def test_client_with_custom_endpoint_stores_prediction_endpoint(self):
+        """Test that a custom endpoint is stored on the client."""
+        custom_endpoint = "https://custom.endpoint.com/predict/{}"
+        client = DefaultCmabClient(
+            http_client=self.mock_http_client,
+            logger=self.mock_logger,
+            prediction_endpoint=custom_endpoint
+        )
+
+        self.assertEqual(custom_endpoint, client.prediction_endpoint)
+
+    def test_fetch_decision_without_region_uses_us_endpoint(self):
+        """Test that the US endpoint is used when no region is given."""
+        self.mock_http_client.post.return_value = self._mock_success_response()
+
+        result = self.client.fetch_decision(self.rule_id, self.user_id, self.attributes, self.cmab_uuid)
+
+        self.assertEqual('abc123', result)
+        self.assertIsNone(self.client.prediction_endpoint)
+        self.mock_http_client.post.assert_called_once_with(
+            f"https://prediction.cmab.optimizely.com/predict/{self.rule_id}",
+            data=json.dumps(self.expected_body),
+            headers=self.expected_headers,
+            timeout=10.0
+        )
+
+    def test_fetch_decision_with_eu_region_uses_eu_endpoint(self):
+        """Test that the EU endpoint is used for the EU region regardless of case."""
+        for region in ['EU', 'eu', 'Eu']:
+            with self.subTest(region=region):
+                self.mock_http_client.reset_mock()
+                self.mock_http_client.post.return_value = self._mock_success_response()
+
+                result = self.client.fetch_decision(
+                    self.rule_id, self.user_id, self.attributes, self.cmab_uuid, region=region
+                )
+
+                self.assertEqual('abc123', result)
+                self.mock_http_client.post.assert_called_once_with(
+                    f"https://eu.prediction.cmab.optimizely.com/predict/{self.rule_id}",
+                    data=json.dumps(self.expected_body),
+                    headers=self.expected_headers,
+                    timeout=10.0
+                )
+
+    def test_fetch_decision_with_us_region_uses_us_endpoint(self):
+        """Test that the US endpoint is used for the US region regardless of case."""
+        for region in ['US', 'us']:
+            with self.subTest(region=region):
+                self.mock_http_client.reset_mock()
+                self.mock_http_client.post.return_value = self._mock_success_response()
+
+                self.client.fetch_decision(
+                    self.rule_id, self.user_id, self.attributes, self.cmab_uuid, region=region
+                )
+
+                self.mock_http_client.post.assert_called_once_with(
+                    self.expected_url,
+                    data=json.dumps(self.expected_body),
+                    headers=self.expected_headers,
+                    timeout=10.0
+                )
+
+    def test_fetch_decision_with_unknown_region_falls_back_to_default_endpoint(self):
+        """Test that an unknown region falls back to the default endpoint."""
+        for region in ['AP', 'eu-west', '']:
+            with self.subTest(region=region):
+                self.mock_http_client.reset_mock()
+                self.mock_http_client.post.return_value = self._mock_success_response()
+
+                self.client.fetch_decision(
+                    self.rule_id, self.user_id, self.attributes, self.cmab_uuid, region=region
+                )
+
+                self.mock_http_client.post.assert_called_once_with(
+                    self.expected_url,
+                    data=json.dumps(self.expected_body),
+                    headers=self.expected_headers,
+                    timeout=10.0
+                )
+
+    def test_fetch_decision_custom_endpoint_overrides_region_endpoint(self):
+        """Test that a custom endpoint is used instead of the region endpoint."""
+        custom_endpoint = "https://custom.endpoint.com/predict/{}"
+        client = DefaultCmabClient(
+            http_client=self.mock_http_client,
+            logger=self.mock_logger,
+            prediction_endpoint=custom_endpoint
+        )
+
+        for region in ['EU', 'US', 'AP']:
+            with self.subTest(region=region):
+                self.mock_http_client.reset_mock()
+                self.mock_http_client.post.return_value = self._mock_success_response()
+
+                client.fetch_decision(self.rule_id, self.user_id, self.attributes, self.cmab_uuid, region=region)
+
+                self.mock_http_client.post.assert_called_once_with(
+                    custom_endpoint.format(self.rule_id),
+                    data=json.dumps(self.expected_body),
+                    headers=self.expected_headers,
+                    timeout=10.0
+                )
+
+    def test_fetch_decision_empty_custom_endpoint_uses_region_endpoint(self):
+        """Test that an empty custom endpoint does not override the region endpoint."""
+        client = DefaultCmabClient(
+            http_client=self.mock_http_client,
+            logger=self.mock_logger,
+            prediction_endpoint=""
+        )
+        self.mock_http_client.post.return_value = self._mock_success_response()
+
+        client.fetch_decision(self.rule_id, self.user_id, self.attributes, self.cmab_uuid, region='EU')
+
+        self.mock_http_client.post.assert_called_once_with(
+            f"https://eu.prediction.cmab.optimizely.com/predict/{self.rule_id}",
+            data=json.dumps(self.expected_body),
+            headers=self.expected_headers,
+            timeout=10.0
+        )
+
+    def test_fetch_decision_with_eu_region_and_custom_timeout(self):
+        """Test that region and timeout can be passed together."""
+        self.mock_http_client.post.return_value = self._mock_success_response()
+
+        self.client.fetch_decision(
+            self.rule_id, self.user_id, self.attributes, self.cmab_uuid, timeout=2.5, region='EU'
+        )
+
+        self.mock_http_client.post.assert_called_once_with(
+            f"https://eu.prediction.cmab.optimizely.com/predict/{self.rule_id}",
+            data=json.dumps(self.expected_body),
+            headers=self.expected_headers,
+            timeout=2.5
+        )
+
+    @patch('time.sleep', return_value=None)
+    def test_fetch_decision_with_eu_region_retries_against_eu_endpoint(self, mock_sleep):
+        """Test that every retry attempt targets the EU endpoint."""
+        client_with_retry = DefaultCmabClient(
+            http_client=self.mock_http_client,
+            logger=self.mock_logger,
+            retry_config=self.retry_config
+        )
+        failure_response = MagicMock()
+        failure_response.status_code = 500
+        self.mock_http_client.post.side_effect = [failure_response, self._mock_success_response('xyz456')]
+
+        result = client_with_retry.fetch_decision(
+            self.rule_id, self.user_id, self.attributes, self.cmab_uuid, region='EU'
+        )
+
+        self.assertEqual('xyz456', result)
+        expected_call = call(
+            f"https://eu.prediction.cmab.optimizely.com/predict/{self.rule_id}",
+            data=json.dumps(self.expected_body),
+            headers=self.expected_headers,
+            timeout=10.0
+        )
+        self.assertEqual([expected_call, expected_call], self.mock_http_client.post.call_args_list)
+        mock_sleep.assert_called_once_with(0.01)
+
+
+class TestCmabPredictionEndpoints(unittest.TestCase):
+    def test_endpoint_constants(self):
+        self.assertEqual("https://prediction.cmab.optimizely.com/predict/{}", DEFAULT_PREDICTION_ENDPOINT)
+        self.assertEqual("https://eu.prediction.cmab.optimizely.com/predict/{}", EU_PREDICTION_ENDPOINT)
+        self.assertEqual('US', DEFAULT_CMAB_REGION)
+        self.assertEqual(
+            {'US': DEFAULT_PREDICTION_ENDPOINT, 'EU': EU_PREDICTION_ENDPOINT},
+            CMAB_PREDICTION_ENDPOINTS
+        )
+
+    def test_get_cmab_prediction_endpoint_for_supported_regions(self):
+        for region, expected in [
+            ('US', DEFAULT_PREDICTION_ENDPOINT),
+            ('us', DEFAULT_PREDICTION_ENDPOINT),
+            ('EU', EU_PREDICTION_ENDPOINT),
+            ('eu', EU_PREDICTION_ENDPOINT),
+            ('eU', EU_PREDICTION_ENDPOINT),
+        ]:
+            with self.subTest(region=region):
+                self.assertEqual(expected, get_cmab_prediction_endpoint(region))
+
+    def test_get_cmab_prediction_endpoint_for_missing_region_returns_us_endpoint(self):
+        self.assertEqual(DEFAULT_PREDICTION_ENDPOINT, get_cmab_prediction_endpoint(None))
+        self.assertEqual(DEFAULT_PREDICTION_ENDPOINT, get_cmab_prediction_endpoint(''))
+
+    def test_get_cmab_prediction_endpoint_for_unsupported_region_returns_none(self):
+        for region in ['AP', 'APAC', 'eu-west', 'USA']:
+            with self.subTest(region=region):
+                self.assertIsNone(get_cmab_prediction_endpoint(region))
+
+    def test_is_supported_cmab_region(self):
+        for region in ['US', 'us', 'EU', 'eu', None, '']:
+            with self.subTest(region=region):
+                self.assertTrue(is_supported_cmab_region(region))
+
+        for region in ['AP', 'APAC', 'eu-west', 'USA']:
+            with self.subTest(region=region):
+                self.assertFalse(is_supported_cmab_region(region))

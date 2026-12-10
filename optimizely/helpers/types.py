@@ -1,4 +1,4 @@
-# Copyright 2022, Optimizely
+# Copyright 2022, 2026, Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -105,9 +105,14 @@ class IntegrationDict(BaseEntity):
 
 
 class CmabDict(BaseEntity):
-    """Cmab dict from parsed datafile json."""
+    """Cmab dict from parsed datafile json (shape of both `cmab` and `regionCmab`)."""
     attributeIds: list[str]
     trafficAllocation: int
+
+
+class ExperimentCmabDict(CmabDict):
+    """Cmab config of an experiment in project config, built from datafile `cmab` or `regionCmab`."""
+    useRegion: bool
 
 
 ExperimentType = Literal[
