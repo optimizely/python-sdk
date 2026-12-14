@@ -40,14 +40,14 @@ class EventDispatcher:
       event: Object holding information about the request to be dispatched to the Optimizely backend.
     """
         try:
-            # A POST is retried after a 5xx response, but not after a read timeout (read=0): the server may
+            # A POST is retried after a 5xx response, but not after a read timeout (read=False): the server may
             # already have accepted the batch, so sending it again could count the events twice.
             is_post = event.http_verb == HTTPVerbs.POST
             session = create_retry_session(
                 retries=EventDispatchConfig.RETRIES,
                 backoff_factor=0.2,
                 allowed_methods=Retry.DEFAULT_ALLOWED_METHODS | {'POST'} if is_post else Retry.DEFAULT_ALLOWED_METHODS,
-                read=0 if is_post else None,
+                read=False if is_post else None,
             )
 
             if event.http_verb == HTTPVerbs.GET:

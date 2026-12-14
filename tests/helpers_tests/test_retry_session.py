@@ -48,9 +48,9 @@ class CreateRetrySessionTest(unittest.TestCase):
 
     def test_allowed_methods_and_read_are_passed_to_retry(self):
         session = create_retry_session(
-            retries=3, backoff_factor=0.2, allowed_methods=Retry.DEFAULT_ALLOWED_METHODS | {'POST'}, read=0,
+            retries=3, backoff_factor=0.2, allowed_methods=Retry.DEFAULT_ALLOWED_METHODS | {'POST'}, read=False,
         )
 
         retry = session.get_adapter('https://example.com').max_retries
         self.assertIn('POST', retry.allowed_methods)
-        self.assertEqual(0, retry.read)
+        self.assertIs(False, retry.read)

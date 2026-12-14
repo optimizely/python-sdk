@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from typing import Collection, Optional, Sequence
+from typing import Collection, Optional, Sequence, Union
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -25,7 +25,7 @@ def create_retry_session(
     backoff_factor: float,
     status_forcelist: Sequence[int] = (500, 502, 503, 504),
     allowed_methods: Collection[str] = Retry.DEFAULT_ALLOWED_METHODS,
-    read: Optional[int] = None,
+    read: Optional[Union[int, bool]] = None,
 ) -> requests.Session:
     """ Create a requests session that retries failed requests.
 
@@ -38,7 +38,7 @@ def create_retry_session(
       allowed_methods: HTTP methods that are retried after a status in status_forcelist or a read error.
         Defaults to urllib3's idempotent methods, which do not include POST.
       read: How many times to retry after a read error, such as a read timeout. None means no separate
-        limit (only retries applies).
+        limit (only retries applies). False re-raises the read error without retrying.
 
     Returns:
       A configured requests.Session.

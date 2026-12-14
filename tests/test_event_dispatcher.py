@@ -127,7 +127,7 @@ class EventDispatcherTest(unittest.TestCase):
 
         post_kwargs, get_kwargs = (c.kwargs for c in mock_create.call_args_list)
         self.assertEqual(Retry.DEFAULT_ALLOWED_METHODS | {'POST'}, post_kwargs['allowed_methods'])
-        self.assertEqual(0, post_kwargs['read'])
+        self.assertIs(False, post_kwargs['read'])
         self.assertEqual(Retry.DEFAULT_ALLOWED_METHODS, get_kwargs['allowed_methods'])
         self.assertIsNone(get_kwargs['read'])
 
