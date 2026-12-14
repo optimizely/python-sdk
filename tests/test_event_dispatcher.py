@@ -11,12 +11,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from io import BytesIO
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 import json
+import threading
+import time
 import unittest
 from requests import exceptions as request_exception
-from urllib3.response import HTTPResponse
+from urllib3.util.retry import Retry
 
 from optimizely import event_builder
 from optimizely import event_dispatcher
@@ -58,22 +60,76 @@ class EventDispatcherTest(unittest.TestCase):
             timeout=EventDispatchConfig.REQUEST_TIMEOUT,
         )
 
-    def test_dispatch_event__retries_post_after_service_unavailable(self):
-        event = event_builder.Event(
-            'http://localhost/events', {'eventName': 'test_event'}, http_verb='POST',
-        )
+    def _start_event_server(self, responses):
+        """ Start a local HTTP server that answers successive POSTs with the given (status, delay in seconds)
+        pairs, repeating the last pair once they run out. Returns the events URL and the list of request
+        paths the server received. A real server keeps the test independent of urllib3 internals. """
+        received = []
 
-        with mock.patch(
-            'urllib3.connectionpool.HTTPConnectionPool._make_request',
-            side_effect=[
-                HTTPResponse(status=503, body=BytesIO(), preload_content=False),
-                HTTPResponse(status=200, body=BytesIO(), preload_content=False),
-            ],
-        ) as mock_request, mock.patch('logging.error') as mock_log_error:
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers['Content-Length']))
+                status, delay = responses[min(len(received), len(responses) - 1)]
+                received.append(self.path)
+                time.sleep(delay)
+                self.send_response(status)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        return f'http://127.0.0.1:{server.server_port}/events', received
+
+    def test_dispatch_event__retries_post_after_service_unavailable(self):
+        """ Test that a POST that gets a 503 is sent again, and no error is logged once it succeeds. """
+
+        url, received = self._start_event_server([(503, 0), (200, 0)])
+        event = event_builder.Event(url, {'eventName': 'test_event'}, http_verb='POST')
+
+        with mock.patch('logging.error') as mock_log_error:
             event_dispatcher.EventDispatcher.dispatch_event(event)
 
-        self.assertEqual(mock_request.call_count, 2)
+        self.assertEqual(['/events', '/events'], received)
         mock_log_error.assert_not_called()
+
+    def test_dispatch_event__does_not_retry_post_after_read_timeout(self):
+        """ Test that a POST that times out waiting for a response is sent only once, because the server
+        may already have accepted it. """
+
+        url, received = self._start_event_server([(200, 0.5)])
+        event = event_builder.Event(url, {'eventName': 'test_event'}, http_verb='POST')
+
+        with mock.patch.object(EventDispatchConfig, 'REQUEST_TIMEOUT', 0.1), \
+                mock.patch('logging.error') as mock_log_error:
+            event_dispatcher.EventDispatcher.dispatch_event(event)
+
+        self.assertEqual(['/events'], received)
+        mock_log_error.assert_called_once()
+        self.assertIn('Read timed out', mock_log_error.call_args[0][0])
+
+    def test_dispatch_event__opts_only_post_into_post_retries(self):
+        """ Test that POST is retried on 5xx but not on read errors, and GET keeps the default retry policy. """
+
+        post_event = event_builder.Event('https://www.optimizely.com', {}, http_verb='POST')
+        get_event = event_builder.Event('https://www.optimizely.com', {})
+
+        with mock.patch('optimizely.event_dispatcher.create_retry_session') as mock_create, \
+                mock.patch('logging.error'):
+            event_dispatcher.EventDispatcher.dispatch_event(post_event)
+            event_dispatcher.EventDispatcher.dispatch_event(get_event)
+
+        post_kwargs, get_kwargs = (c.kwargs for c in mock_create.call_args_list)
+        self.assertEqual(Retry.DEFAULT_ALLOWED_METHODS | {'POST'}, post_kwargs['allowed_methods'])
+        self.assertEqual(0, post_kwargs['read'])
+        self.assertEqual(Retry.DEFAULT_ALLOWED_METHODS, get_kwargs['allowed_methods'])
+        self.assertIsNone(get_kwargs['read'])
 
     def test_dispatch_event__handle_request_exception(self):
         """ Test that dispatch event handles exceptions and logs error. """

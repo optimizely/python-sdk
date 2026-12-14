@@ -16,6 +16,7 @@ import logging
 from typing import Protocol
 
 from requests import exceptions as request_exception
+from urllib3.util.retry import Retry
 
 from . import event_builder
 from .helpers.enums import HTTPVerbs, EventDispatchConfig
@@ -39,8 +40,15 @@ class EventDispatcher:
       event: Object holding information about the request to be dispatched to the Optimizely backend.
     """
         try:
-            session = create_retry_session(retries=EventDispatchConfig.RETRIES,
-                                           backoff_factor=0.2)
+            # A POST is retried after a 5xx response, but not after a read timeout (read=0): the server may
+            # already have accepted the batch, so sending it again could count the events twice.
+            is_post = event.http_verb == HTTPVerbs.POST
+            session = create_retry_session(
+                retries=EventDispatchConfig.RETRIES,
+                backoff_factor=0.2,
+                allowed_methods=Retry.DEFAULT_ALLOWED_METHODS | {'POST'} if is_post else Retry.DEFAULT_ALLOWED_METHODS,
+                read=0 if is_post else None,
+            )
 
             if event.http_verb == HTTPVerbs.GET:
                 session.get(event.url, params=event.params,
