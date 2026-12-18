@@ -20,8 +20,11 @@ from optimizely import entities
 from optimizely import optimizely
 from optimizely import optimizely_user_context
 from optimizely import user_profile
+from optimizely.cmab.cmab_client import DefaultCmabClient
+from optimizely.cmab.cmab_service import DefaultCmabService
 from optimizely.decision.optimizely_decide_option import OptimizelyDecideOption
 from optimizely.helpers import enums
+from optimizely.odp.lru_cache import LRUCache
 from . import base
 
 
@@ -1192,6 +1195,248 @@ class DecisionServiceTest(base.BaseTest):
 
             # Verify user profile WAS updated for standard experiment
             mock_update_profile.assert_called_once_with(experiment, variation)
+
+    def _build_cmab_experiment(self, **cmab_config):
+        return entities.Experiment(
+            id='111150',
+            key='cmab_experiment',
+            status='Running',
+            audienceIds=[],
+            variations=[
+                {'id': '111151', 'key': 'variation_1'},
+                {'id': '111152', 'key': 'variation_2'},
+            ],
+            forcedVariations={},
+            trafficAllocation=[],
+            layerId='111150',
+            **cmab_config
+        )
+
+    def _get_cmab_variation_in_region(self, cmab_experiment, region):
+        user = optimizely_user_context.OptimizelyUserContext(
+            optimizely_client=None,
+            logger=None,
+            user_id="test_user",
+            user_attributes={}
+        )
+
+        with mock.patch.object(self.project_config, 'region', region), \
+            mock.patch('optimizely.helpers.experiment.is_experiment_running', return_value=True), \
+            mock.patch('optimizely.helpers.audience.does_user_meet_audience_conditions', return_value=[True, []]), \
+            mock.patch.object(self.decision_service.bucketer, 'bucket_to_entity_id',
+                              return_value=['$', []]) as mock_bucket, \
+            mock.patch.object(self.decision_service, 'cmab_service') as mock_cmab_service, \
+            mock.patch.object(self.project_config, 'get_variation_from_id',
+                              return_value=entities.Variation('111151', 'variation_1')), \
+                mock.patch.object(self.decision_service, 'logger') as mock_logger:
+            mock_cmab_service.get_decision.return_value = (
+                {
+                    'variation_id': '111151',
+                    'cmab_uuid': 'test-cmab-uuid-123'
+                },
+                []
+            )
+
+            variation_result = self.decision_service.get_variation(
+                self.project_config,
+                cmab_experiment,
+                user,
+                None
+            )
+
+        return variation_result, user, mock_bucket, mock_cmab_service, mock_logger
+
+    def test_get_variation_region_cmab_experiment_eu_region_calls_cmab_service(self):
+        """Test that a regionCmab experiment in the EU region is decided by the CMAB service."""
+        cmab_experiment = self._build_cmab_experiment(regionCmab={'attributeIds': [], 'trafficAllocation': 5000})
+
+        variation_result, user, mock_bucket, mock_cmab_service, mock_logger = \
+            self._get_cmab_variation_in_region(cmab_experiment, 'EU')
+
+        self.assertEqual(entities.Variation('111151', 'variation_1'), variation_result['variation'])
+        self.assertEqual('test-cmab-uuid-123', variation_result['cmab_uuid'])
+        self.assertStrictFalse(variation_result['error'])
+        mock_bucket.assert_called_once_with(self.project_config, cmab_experiment, "test_user", "test_user")
+        mock_cmab_service.get_decision.assert_called_once_with(self.project_config, user, '111150', [])
+        mock_logger.error.assert_not_called()
+
+    def test_get_variation_region_cmab_experiment_us_region_calls_cmab_service(self):
+        """Test that a regionCmab experiment in the US region is decided by the CMAB service."""
+        cmab_experiment = self._build_cmab_experiment(regionCmab={'attributeIds': [], 'trafficAllocation': 5000})
+
+        variation_result, user, _, mock_cmab_service, mock_logger = \
+            self._get_cmab_variation_in_region(cmab_experiment, 'US')
+
+        self.assertEqual(entities.Variation('111151', 'variation_1'), variation_result['variation'])
+        self.assertStrictFalse(variation_result['error'])
+        mock_cmab_service.get_decision.assert_called_once_with(self.project_config, user, '111150', [])
+        mock_logger.error.assert_not_called()
+
+    def test_get_variation_region_cmab_experiment_region_is_case_insensitive(self):
+        """Test that lowercase or mixed-case supported regions are not skipped."""
+        cmab_experiment = self._build_cmab_experiment(regionCmab={'attributeIds': [], 'trafficAllocation': 5000})
+
+        for region in ['eu', 'Eu', 'us']:
+            with self.subTest(region=region):
+                variation_result, user, _, mock_cmab_service, mock_logger = \
+                    self._get_cmab_variation_in_region(cmab_experiment, region)
+
+                self.assertEqual(entities.Variation('111151', 'variation_1'), variation_result['variation'])
+                self.assertStrictFalse(variation_result['error'])
+                mock_cmab_service.get_decision.assert_called_once_with(self.project_config, user, '111150', [])
+                mock_logger.error.assert_not_called()
+
+    def test_get_variation_region_cmab_experiment_unsupported_region_skips_cmab(self):
+        """Test that a regionCmab experiment in an unsupported region is skipped without calling CMAB."""
+        cmab_experiment = self._build_cmab_experiment(regionCmab={'attributeIds': [], 'trafficAllocation': 5000})
+        expected_message = 'CMAB experiment "cmab_experiment" is not supported in region "AP". Skipping CMAB decision.'
+
+        variation_result, _, mock_bucket, mock_cmab_service, mock_logger = \
+            self._get_cmab_variation_in_region(cmab_experiment, 'AP')
+
+        self.assertIsNone(variation_result['variation'])
+        self.assertIsNone(variation_result['cmab_uuid'])
+        self.assertStrictFalse(variation_result['error'])
+        self.assertIn(expected_message, variation_result['reasons'])
+        self.assertIn('User "test_user" is in no variation.', variation_result['reasons'])
+        mock_logger.error.assert_called_once_with(expected_message)
+        mock_cmab_service.get_decision.assert_not_called()
+        mock_bucket.assert_not_called()
+
+    def test_get_variation_region_cmab_experiment_unsupported_region_skips_custom_endpoint(self):
+        """Test that an unsupported region is skipped even when a custom prediction endpoint is configured."""
+        cmab_experiment = self._build_cmab_experiment(regionCmab={'attributeIds': [], 'trafficAllocation': 10000})
+        mock_http_client = mock.MagicMock()
+        cmab_service = DefaultCmabService(
+            cmab_cache=LRUCache(10, 60),
+            cmab_client=DefaultCmabClient(
+                http_client=mock_http_client,
+                prediction_endpoint='https://custom.endpoint.com/predict/{}'
+            )
+        )
+        user = optimizely_user_context.OptimizelyUserContext(
+            optimizely_client=None,
+            logger=None,
+            user_id="test_user",
+            user_attributes={}
+        )
+
+        with mock.patch.object(self.project_config, 'region', 'AP'), \
+            mock.patch.object(self.decision_service, 'cmab_service', cmab_service), \
+                mock.patch.object(self.decision_service, 'logger') as mock_logger:
+            variation_result = self.decision_service.get_variation(
+                self.project_config,
+                cmab_experiment,
+                user,
+                None
+            )
+
+        self.assertIsNone(variation_result['variation'])
+        self.assertIsNone(variation_result['cmab_uuid'])
+        self.assertStrictFalse(variation_result['error'])
+        mock_http_client.post.assert_not_called()
+        mock_logger.error.assert_called_once_with(
+            'CMAB experiment "cmab_experiment" is not supported in region "AP". Skipping CMAB decision.'
+        )
+
+    def test_get_variation_region_cmab_experiment_unsupported_region_forced_variation_wins(self):
+        """Test that a forced variation is returned before the unsupported region check runs."""
+        cmab_experiment = self._build_cmab_experiment(regionCmab={'attributeIds': [], 'trafficAllocation': 5000})
+        forced_variation = entities.Variation('111152', 'variation_2')
+        user = optimizely_user_context.OptimizelyUserContext(
+            optimizely_client=None,
+            logger=None,
+            user_id="test_user",
+            user_attributes={}
+        )
+
+        with mock.patch.object(self.project_config, 'region', 'AP'), \
+            mock.patch('optimizely.decision_service.DecisionService.get_forced_variation',
+                       return_value=[forced_variation, ['User is forced into variation']]), \
+            mock.patch.object(self.decision_service, 'cmab_service') as mock_cmab_service, \
+                mock.patch.object(self.decision_service, 'logger') as mock_logger:
+            variation_result = self.decision_service.get_variation(
+                self.project_config,
+                cmab_experiment,
+                user,
+                None
+            )
+
+        self.assertEqual(forced_variation, variation_result['variation'])
+        self.assertStrictFalse(variation_result['error'])
+        self.assertNotIn(
+            'CMAB experiment "cmab_experiment" is not supported in region "AP". Skipping CMAB decision.',
+            variation_result['reasons']
+        )
+        mock_logger.error.assert_not_called()
+        mock_cmab_service.get_decision.assert_not_called()
+
+    def test_get_variation_region_cmab_experiment_unsupported_region_whitelisted_variation_wins(self):
+        """Test that a whitelisted variation is returned before the unsupported region check runs."""
+        cmab_experiment = self._build_cmab_experiment(regionCmab={'attributeIds': [], 'trafficAllocation': 5000})
+        cmab_experiment.forcedVariations = {'test_user': 'variation_2'}
+        whitelisted_variation = entities.Variation('111152', 'variation_2')
+
+        with mock.patch.object(self.project_config, 'get_variation_from_key',
+                               return_value=whitelisted_variation) as mock_get_variation_from_key:
+            variation_result, _, mock_bucket, mock_cmab_service, mock_logger = \
+                self._get_cmab_variation_in_region(cmab_experiment, 'AP')
+
+        self.assertEqual(whitelisted_variation, variation_result['variation'])
+        self.assertIsNone(variation_result['cmab_uuid'])
+        self.assertStrictFalse(variation_result['error'])
+        self.assertIn('User "test_user" is forced in variation "variation_2".', variation_result['reasons'])
+        self.assertNotIn(
+            'CMAB experiment "cmab_experiment" is not supported in region "AP". Skipping CMAB decision.',
+            variation_result['reasons']
+        )
+        mock_get_variation_from_key.assert_called_once_with('cmab_experiment', 'variation_2')
+        mock_logger.error.assert_not_called()
+        mock_cmab_service.get_decision.assert_not_called()
+        mock_bucket.assert_not_called()
+
+    def test_get_variation_cmab_experiment_unsupported_region_is_not_skipped(self):
+        """Test that a cmab experiment without regionCmab is never skipped because of the region."""
+        cmab_experiment = self._build_cmab_experiment(cmab={'attributeIds': [], 'trafficAllocation': 5000})
+
+        variation_result, user, mock_bucket, mock_cmab_service, mock_logger = \
+            self._get_cmab_variation_in_region(cmab_experiment, 'AP')
+
+        self.assertEqual(entities.Variation('111151', 'variation_1'), variation_result['variation'])
+        self.assertEqual('test-cmab-uuid-123', variation_result['cmab_uuid'])
+        self.assertStrictFalse(variation_result['error'])
+        mock_bucket.assert_called_once_with(self.project_config, cmab_experiment, "test_user", "test_user")
+        mock_cmab_service.get_decision.assert_called_once_with(self.project_config, user, '111150', [])
+        mock_logger.error.assert_not_called()
+
+    def test_get_decision_for_cmab_experiment_unsupported_region_returns_empty_non_error_result(self):
+        """Test the result returned for a regionCmab experiment in an unsupported region."""
+        cmab_experiment = self._build_cmab_experiment(regionCmab={'attributeIds': [], 'trafficAllocation': 5000})
+        user = optimizely_user_context.OptimizelyUserContext(
+            optimizely_client=None,
+            logger=None,
+            user_id="test_user",
+            user_attributes={}
+        )
+
+        with mock.patch.object(self.project_config, 'region', 'APAC'), \
+            mock.patch.object(self.decision_service, 'cmab_service') as mock_cmab_service, \
+                mock.patch.object(self.decision_service, 'logger'):
+            result = self.decision_service._get_decision_for_cmab_experiment(
+                self.project_config, cmab_experiment, user, 'test_user'
+            )
+
+        self.assertEqual(
+            {
+                'error': False,
+                'result': None,
+                'reasons': [
+                    'CMAB experiment "cmab_experiment" is not supported in region "APAC". Skipping CMAB decision.'
+                ]
+            },
+            result
+        )
+        mock_cmab_service.get_decision.assert_not_called()
 
 
 class FeatureFlagDecisionTests(base.BaseTest):

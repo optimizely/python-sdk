@@ -1,4 +1,4 @@
-# Copyright 2025, Optimizely
+# Copyright 2025-2026, Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -184,6 +184,154 @@ class TestDefaultCmabService(unittest.TestCase):
             {"66": 25, "77": "USA"},
             decision["cmab_uuid"]
         )
+
+    def _set_cmab_config(self, use_region, region):
+        self.mock_project_config.experiment_id_map['exp1'].cmab = {
+            'attributeIds': ['66', '77'],
+            'trafficAllocation': 5000,
+            'useRegion': use_region
+        }
+        self.mock_project_config.region = region
+
+    def test_ignore_cache_passes_region_when_use_region_is_true(self):
+        self._set_cmab_config(use_region=True, region='EU')
+        self.mock_cmab_client.fetch_decision.return_value = "varR"
+
+        decision, _ = self.cmab_service.get_decision(
+            self.mock_project_config,
+            self.mock_user_context,
+            "exp1",
+            [OptimizelyDecideOption.IGNORE_CMAB_CACHE]
+        )
+
+        self.assertEqual(decision["variation_id"], "varR")
+        self.mock_cmab_client.fetch_decision.assert_called_once_with(
+            "exp1",
+            self.mock_user_context.user_id,
+            {"66": 25, "77": "USA"},
+            decision["cmab_uuid"],
+            region='EU'
+        )
+
+    def test_cache_miss_passes_region_when_use_region_is_true(self):
+        self._set_cmab_config(use_region=True, region='EU')
+        self.mock_cmab_cache.lookup.return_value = None
+        self.mock_cmab_client.fetch_decision.return_value = "varR"
+        expected_attributes = {"66": 25, "77": "USA"}
+        expected_key = self.cmab_service._get_cache_key("user123", "exp1")
+
+        decision, _ = self.cmab_service.get_decision(self.mock_project_config, self.mock_user_context, "exp1", [])
+
+        self.assertEqual(decision["variation_id"], "varR")
+        self.mock_cmab_client.fetch_decision.assert_called_once_with(
+            "exp1",
+            self.mock_user_context.user_id,
+            expected_attributes,
+            decision["cmab_uuid"],
+            region='EU'
+        )
+        self.mock_cmab_cache.save.assert_called_once_with(
+            expected_key,
+            {
+                "cmab_uuid": decision["cmab_uuid"],
+                "variation_id": "varR",
+                "attributes_hash": self.cmab_service._hash_attributes(expected_attributes)
+            }
+        )
+
+    def test_passes_region_verbatim_to_client(self):
+        self._set_cmab_config(use_region=True, region='eu')
+        self.mock_cmab_client.fetch_decision.return_value = "varR"
+
+        decision, _ = self.cmab_service.get_decision(
+            self.mock_project_config,
+            self.mock_user_context,
+            "exp1",
+            [OptimizelyDecideOption.IGNORE_CMAB_CACHE]
+        )
+
+        self.mock_cmab_client.fetch_decision.assert_called_once_with(
+            "exp1",
+            self.mock_user_context.user_id,
+            {"66": 25, "77": "USA"},
+            decision["cmab_uuid"],
+            region='eu'
+        )
+
+    def test_ignore_cache_does_not_pass_region_when_use_region_is_false(self):
+        self._set_cmab_config(use_region=False, region='EU')
+        self.mock_cmab_client.fetch_decision.return_value = "varS"
+
+        decision, _ = self.cmab_service.get_decision(
+            self.mock_project_config,
+            self.mock_user_context,
+            "exp1",
+            [OptimizelyDecideOption.IGNORE_CMAB_CACHE]
+        )
+
+        self.mock_cmab_client.fetch_decision.assert_called_once_with(
+            "exp1",
+            self.mock_user_context.user_id,
+            {"66": 25, "77": "USA"},
+            decision["cmab_uuid"]
+        )
+        self.assertEqual({}, self.mock_cmab_client.fetch_decision.call_args.kwargs)
+
+    def test_cache_miss_does_not_pass_region_when_use_region_is_false(self):
+        self._set_cmab_config(use_region=False, region='EU')
+        self.mock_cmab_cache.lookup.return_value = None
+        self.mock_cmab_client.fetch_decision.return_value = "varS"
+
+        decision, _ = self.cmab_service.get_decision(self.mock_project_config, self.mock_user_context, "exp1", [])
+
+        self.mock_cmab_client.fetch_decision.assert_called_once_with(
+            "exp1",
+            self.mock_user_context.user_id,
+            {"66": 25, "77": "USA"},
+            decision["cmab_uuid"]
+        )
+        self.assertEqual({}, self.mock_cmab_client.fetch_decision.call_args.kwargs)
+
+    def test_cached_decision_with_use_region_is_returned_without_fetching(self):
+        self._set_cmab_config(use_region=True, region='EU')
+        expected_hash = self.cmab_service._hash_attributes({"66": 25, "77": "USA"})
+        self.mock_cmab_cache.lookup.return_value = {
+            "attributes_hash": expected_hash,
+            "variation_id": "varCached",
+            "cmab_uuid": "uuid-cached"
+        }
+
+        decision, _ = self.cmab_service.get_decision(self.mock_project_config, self.mock_user_context, "exp1", [])
+
+        self.assertEqual(decision["variation_id"], "varCached")
+        self.assertEqual(decision["cmab_uuid"], "uuid-cached")
+        self.mock_cmab_client.fetch_decision.assert_not_called()
+
+    def test_get_region_returns_project_region_when_use_region_is_true(self):
+        self._set_cmab_config(use_region=True, region='EU')
+
+        self.assertEqual('EU', self.cmab_service._get_region(self.mock_project_config, "exp1"))
+
+    def test_get_region_returns_none_when_use_region_is_false(self):
+        self._set_cmab_config(use_region=False, region='EU')
+
+        self.assertIsNone(self.cmab_service._get_region(self.mock_project_config, "exp1"))
+
+    def test_get_region_returns_none_when_use_region_is_missing(self):
+        self.mock_project_config.region = 'EU'
+
+        self.assertIsNone(self.cmab_service._get_region(self.mock_project_config, "exp1"))
+
+    def test_get_region_returns_none_when_experiment_has_no_cmab(self):
+        self.mock_project_config.experiment_id_map["exp1"].cmab = None
+        self.mock_project_config.region = 'EU'
+
+        self.assertIsNone(self.cmab_service._get_region(self.mock_project_config, "exp1"))
+
+    def test_get_region_returns_none_when_experiment_is_unknown(self):
+        self.mock_project_config.region = 'EU'
+
+        self.assertIsNone(self.cmab_service._get_region(self.mock_project_config, "unknown_exp"))
 
     def test_same_user_rule_combination_uses_consistent_lock(self):
         """Verifies that the same user/rule combination always uses the same lock index"""
