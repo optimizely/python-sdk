@@ -6,9 +6,9 @@ December 22nd, 2026
 ### Python Version Support
 
 **The minimum supported Python version is now 3.10, and Python 3.13, 3.14 and 3.15 are now supported.**
-5.8.x is the last release line that supports Python 3.9, and 5.4.x is the last that supports Python 3.8.
-This release declares `python_requires>=3.10`, so pip on Python 3.9 keeps installing 5.8.x. Earlier releases
-don't declare a minimum Python, so on Python 3.8 pin the SDK to `optimizely-sdk<5.5`. The public API is unchanged.
+5.8.x is the last release line that supports Python 3.8 and 3.9. This release declares
+`python_requires>=3.10`, so pip on Python 3.8 or 3.9 keeps installing 5.8.x. On Python 3.8, use 5.8.1 or
+later in the 5.8 line: 5.5.0 through 5.8.0 are not compatible with it. The public API is unchanged.
 
 - Raise minimum Python to 3.10, add 3.13–3.15 ([#530](https://github.com/optimizely/python-sdk/pull/530))
 
@@ -29,6 +29,7 @@ December 22nd, 2026
 ### Bug Fixes
 
 - Fixed `decide()` duplicating decision reasons for each experiment rule. Latency and memory grew exponentially with the number of experiment rules evaluated for a flag. Returned decisions were correct. Affects 5.1.0 through 5.8.0. ([#534](https://github.com/optimizely/python-sdk/pull/534))
+- Restored Python 3.8 compatibility. On Python 3.8, 5.5.0 rejected valid datafiles, and 5.6.0 through 5.8.0 failed on import because `typing_extensions` was not a declared dependency. ([#539](https://github.com/optimizely/python-sdk/pull/539))
 
 ---
 
