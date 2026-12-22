@@ -2,4 +2,5 @@ jsonschema>=3.2.0
 pyrsistent>=0.16.0
 requests>=2.21
 idna>=2.10
+typing_extensions>=4.0.0; python_version < '3.10'
 rpds-py<0.20.0; python_version < '3.11'

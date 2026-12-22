@@ -255,7 +255,7 @@ class ProjectConfig:
                             'key': everyone_else_variation.key,
                             'featureEnabled': everyone_else_variation.featureEnabled,
                             'variables': cast(
-                                list[types.VariableDict],
+                                'list[types.VariableDict]',
                                 everyone_else_variation.variables,
                             ),
                         })
@@ -724,7 +724,7 @@ class ProjectConfig:
             key=variation_dict['key'],
             featureEnabled=bool(variation_dict.get('featureEnabled', False)),
             variables=cast(
-                Optional[list[entities.Variable]],
+                'Optional[list[entities.Variable]]',
                 variation_dict.get('variables'),
             ),
         )

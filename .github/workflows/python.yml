@@ -59,7 +59,7 @@ jobs:
       TRAVIS_COM_TOKEN: ${{ secrets.TRAVIS_COM_TOKEN }}
 
   test:
-    # Pinned: this branch still tests Python 3.9, which has no build for newer runner images
+    # Pinned: this branch still tests Python 3.8 and 3.9, which have no builds for newer runner images
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -67,6 +67,7 @@ jobs:
         python-version:
             - "pypy-3.9"
             - "pypy-3.10"
+            - "3.8"
             - "3.9"
             - "3.10"
             - "3.11"
@@ -79,10 +80,14 @@ jobs:
       uses: actions/setup-python@v4
       with:
         python-version: ${{ matrix.python-version }}
-    - name: Install dependencies
+    - name: Check that the SDK imports with only its declared dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -r requirements/core.txt;pip install -r requirements/test.txt
+        pip install -r requirements/core.txt
+        python -c "from optimizely import optimizely"
+    - name: Install test dependencies
+      run: |
+        pip install -r requirements/test.txt
     - name: Test with pytest
       run: |
         pytest --cov=optimizely

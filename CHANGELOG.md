@@ -6,6 +6,7 @@ December 22nd, 2026
 ### Bug Fixes
 
 - Fixed `decide()` duplicating decision reasons for each experiment rule. Latency and memory grew exponentially with the number of experiment rules evaluated for a flag. Returned decisions were correct. Affects 5.1.0 through 5.8.0. ([#534](https://github.com/optimizely/python-sdk/pull/534))
+- Restored Python 3.8 compatibility. On Python 3.8, 5.5.0 rejected valid datafiles, and 5.6.0 through 5.8.0 failed on import because `typing_extensions` was not a declared dependency. ([#539](https://github.com/optimizely/python-sdk/pull/539))
 
 ---
 
