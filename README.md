@@ -19,9 +19,9 @@ Refer to the [Python SDK's developer documentation](https://docs.developers.opti
 
 Version `5.9+`: Python 3.10+, PyPy 3.10+
 
-Version `5.5` to `5.8`: Python 3.9+, PyPy 3.9+
+Version `5.5` to `5.8`: Python 3.9 to 3.12, PyPy 3.9 to 3.10
 
-Version `5.0` to `5.4`: Python 3.8+, PyPy 3.8+
+Version `5.0` to `5.4`: Python 3.8 to 3.12, PyPy 3.8 to 3.10
 
 Version `4.0+`: Python 3.7+, PyPy 3.7+
 
