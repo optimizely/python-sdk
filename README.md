@@ -22,17 +22,17 @@ Refer to the [Python SDK's developer documentation](https://docs.developers.opti
 | `5.9` and later | 3.10+ | 3.10+ |
 | `5.8.1` and later `5.8.x` | 3.8 to 3.12 | 3.9 to 3.10 |
 | `5.5.0` to `5.8.0` | 3.9 to 3.12 | 3.9 to 3.10 |
-| `5.0` to `5.4` | 3.8 to 3.12 | 3.9 to 3.10 |
+| `5.0.0` to `5.4.0` | 3.8 to 3.12 | 3.9 to 3.10 |
 | `4.x` | 3.7+ | 3.7+ |
 | `3.x` | 2.7+ | 3.4+ |
 
-The ranges for `5.0` to `5.8` are the versions those releases were tested on. Newer Python versions are supported from `5.9`.
+The ranges for `5.0.0` to `5.8.x` are the versions those releases were tested on. Newer Python versions are supported from `5.9`.
 
 **Choosing a release with pip**
 
 - Python 3.10 or newer: `pip install optimizely-sdk` installs the latest release.
 - Python 3.8 or 3.9: pip installs the latest `5.8.x` automatically, because `5.9` and later declare a minimum of Python 3.10.
-- Releases `5.5.0` to `5.8.0` are not compatible with Python 3.8. On Python 3.8, use `5.8.1` or later in the `5.8` line.
+- Python 3.8 is supported by `5.0.0` to `5.4.0`, and by `5.8.1` and later `5.8.x` releases. Releases `5.5.0` to `5.8.0` are not compatible with Python 3.8.
 
 Dropping support for an end-of-life Python version doesn't change the SDK's public API, so it ships in a minor release rather than a major one.
 
