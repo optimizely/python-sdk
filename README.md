@@ -17,11 +17,15 @@ Refer to the [Python SDK's developer documentation](https://docs.developers.opti
 
 ### Requirements
 
-Version `5.0+`: Python 3.8+, PyPy 3.8+
+Version `5.5` to `5.8`: Python 3.9+, PyPy 3.9+
+
+Version `5.0` to `5.4`: Python 3.8+, PyPy 3.8+
 
 Version `4.0+`: Python 3.7+, PyPy 3.7+
 
 Version `3.0+`: Python 2.7+, PyPy 3.4+
+
+These releases don't declare a minimum Python version, so pip doesn't pick a compatible release for you. On Python 3.8, pin the SDK to `optimizely-sdk<5.5`.
 
 ### Install the SDK
 
