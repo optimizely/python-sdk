@@ -17,17 +17,23 @@ Refer to the [Python SDK's developer documentation](https://docs.developers.opti
 
 ### Requirements
 
-Version `5.9+`: Python 3.10+, PyPy 3.10+
+| SDK version | Python | PyPy |
+| --- | --- | --- |
+| `5.9` and later | 3.10+ | 3.10+ |
+| `5.5` to `5.8` | 3.9 to 3.12 | 3.9 to 3.10 |
+| `5.0` to `5.4` | 3.8 to 3.12 | 3.9 to 3.10 |
+| `4.x` | 3.7+ | 3.7+ |
+| `3.x` | 2.7+ | 3.4+ |
 
-Version `5.5` to `5.8`: Python 3.9 to 3.12, PyPy 3.9 to 3.10
+The ranges for `5.0` to `5.8` are the versions those releases were tested on. Newer Python versions are supported from `5.9`.
 
-Version `5.0` to `5.4`: Python 3.8 to 3.12, PyPy 3.8 to 3.10
+**Choosing a release with pip**
 
-Version `4.0+`: Python 3.7+, PyPy 3.7+
+- Python 3.10 or newer: `pip install optimizely-sdk` installs the latest release.
+- Python 3.9: pip installs the latest `5.8.x` automatically, because `5.9` and later declare a minimum of Python 3.10.
+- Python 3.8: pin the SDK with `pip install "optimizely-sdk<5.5"`. Releases before `5.9` don't declare a minimum Python, so pip would otherwise install `5.8.x`, which is not compatible with Python 3.8.
 
-Version `3.0+`: Python 2.7+, PyPy 3.4+
-
-Dropping support for an end-of-life Python version doesn't change the SDK's public API, so it ships in a minor release rather than a major one. From 5.9 on, each release declares its minimum Python (`python_requires`), so pip on an older Python installs the last compatible release instead. For example, Python 3.9 stays on 5.8.x. Releases before 5.9 don't declare a minimum Python, so on Python 3.8 pin the SDK to `optimizely-sdk<5.5`.
+Dropping support for an end-of-life Python version doesn't change the SDK's public API, so it ships in a minor release rather than a major one.
 
 ### Install the SDK
 
