@@ -6,8 +6,9 @@ December 22nd, 2026
 ### Python Version Support
 
 **The minimum supported Python version is now 3.10, and Python 3.13, 3.14 and 3.15 are now supported.**
-5.8.x is the last release line that supports Python 3.8 and 3.9. This release declares
-`python_requires>=3.10`, so pip on an older Python keeps installing 5.8.x. The public API is unchanged.
+5.8.x is the last release line that supports Python 3.9, and 5.4.x is the last that supports Python 3.8.
+This release declares `python_requires>=3.10`, so pip on Python 3.9 keeps installing 5.8.x. Earlier releases
+don't declare a minimum Python, so on Python 3.8 pin the SDK to `optimizely-sdk<5.5`. The public API is unchanged.
 
 - Raise minimum Python to 3.10, add 3.13–3.15 ([#530](https://github.com/optimizely/python-sdk/pull/530))
 

@@ -19,13 +19,15 @@ Refer to the [Python SDK's developer documentation](https://docs.developers.opti
 
 Version `5.9+`: Python 3.10+, PyPy 3.10+
 
-Version `5.0+`: Python 3.8+, PyPy 3.8+
+Version `5.5` to `5.8`: Python 3.9+, PyPy 3.9+
+
+Version `5.0` to `5.4`: Python 3.8+, PyPy 3.8+
 
 Version `4.0+`: Python 3.7+, PyPy 3.7+
 
 Version `3.0+`: Python 2.7+, PyPy 3.4+
 
-Dropping support for an end-of-life Python version doesn't change the SDK's public API, so it ships in a minor release rather than a major one. Each release declares its minimum Python (`python_requires`), so pip on an older Python installs the last compatible release instead. For example, Python 3.8 and 3.9 stay on 5.8.x.
+Dropping support for an end-of-life Python version doesn't change the SDK's public API, so it ships in a minor release rather than a major one. From 5.9 on, each release declares its minimum Python (`python_requires`), so pip on an older Python installs the last compatible release instead. For example, Python 3.9 stays on 5.8.x. Releases before 5.9 don't declare a minimum Python, so on Python 3.8 pin the SDK to `optimizely-sdk<5.5`.
 
 ### Install the SDK
 
