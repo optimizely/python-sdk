@@ -5,9 +5,9 @@ name: build
 
 on:
   push:
-    branches: [ master  ]
+    branches: [ master, 5.8.x ]
   pull_request:
-    branches: [ master ]
+    branches: [ master, 5.8.x ]
 
 jobs:
   lint_markdown_files:
@@ -59,7 +59,8 @@ jobs:
       TRAVIS_COM_TOKEN: ${{ secrets.TRAVIS_COM_TOKEN }}
 
   test:
-    runs-on: ubuntu-latest
+    # Pinned: this branch still tests Python 3.9, which has no build for newer runner images
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
