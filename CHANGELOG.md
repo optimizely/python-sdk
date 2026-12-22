@@ -1,7 +1,7 @@
 # Optimizely Python SDK Changelog
 
 ## 5.9.0
-December 22nd, 2026
+December 23rd, 2026
 
 ### Python Version Support
 
@@ -24,7 +24,7 @@ later in the 5.8 line: 5.5.0 through 5.8.0 are not compatible with it. The publi
 ---
 
 ## 5.8.1
-December 22nd, 2026
+December 23rd, 2026
 
 ### Bug Fixes
 
