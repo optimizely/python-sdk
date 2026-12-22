@@ -1,7 +1,7 @@
 # Optimizely Python SDK Changelog
 
 ## 5.8.1
-December 22nd, 2026
+December 23rd, 2026
 
 ### Bug Fixes
 
