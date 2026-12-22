@@ -1,5 +1,14 @@
 # Optimizely Python SDK Changelog
 
+## 5.8.1
+December 22nd, 2026
+
+### Bug Fixes
+
+- Fixed `decide()` duplicating decision reasons for each experiment rule. Latency and memory grew exponentially with the number of experiment rules evaluated for a flag. Returned decisions were correct. Affects 5.1.0 through 5.8.0. ([#534](https://github.com/optimizely/python-sdk/pull/534))
+
+---
+
 ## 5.8.0
 October 30th, 2026
 
