@@ -1,4 +1,4 @@
-# Copyright 2016-2019, 2021, Optimizely
+# Copyright 2016-2019, 2021, 2026, Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -188,10 +188,237 @@ class ConfigTest(base.BaseTest):
         project_config = opt_obj.config_manager.get_config()
 
         experiment = project_config.get_experiment_from_key('test_experiment')
-        self.assertEqual(experiment.cmab, {'attributeIds': ['808797688', '808797689'], 'trafficAllocation': 4000})
+        self.assertEqual(
+            experiment.cmab,
+            {'attributeIds': ['808797688', '808797689'], 'trafficAllocation': 4000, 'useRegion': False}
+        )
 
         experiment_2 = project_config.get_experiment_from_key('test_experiment_2')
         self.assertIsNone(experiment_2.cmab)
+
+    def test_cmab_field_population__cmab_only(self):
+        """ Test that an experiment with only cmab keeps its values and does not use the region. """
+
+        config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+        config_dict['experiments'][0]['cmab'] = {'attributeIds': ['808797688'], 'trafficAllocation': 4000}
+        config_dict['experiments'][0]['trafficAllocation'] = []
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        experiment = opt_obj.config_manager.get_config().get_experiment_from_key('test_experiment')
+
+        self.assertEqual(['808797688'], experiment.cmab['attributeIds'])
+        self.assertEqual(4000, experiment.cmab['trafficAllocation'])
+        self.assertStrictFalse(experiment.cmab['useRegion'])
+        self.assertNotIn('regionCmab', experiment.__dict__)
+
+    def test_cmab_field_population__region_cmab_only(self):
+        """ Test that an experiment with only regionCmab gets its cmab config from regionCmab. """
+
+        config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+        config_dict['experiments'][0]['regionCmab'] = {'attributeIds': ['808797689'], 'trafficAllocation': 6000}
+        config_dict['experiments'][0]['trafficAllocation'] = []
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        experiment = opt_obj.config_manager.get_config().get_experiment_from_key('test_experiment')
+
+        self.assertEqual(
+            {'attributeIds': ['808797689'], 'trafficAllocation': 6000, 'useRegion': True},
+            experiment.cmab
+        )
+        self.assertStrictTrue(experiment.cmab['useRegion'])
+        self.assertNotIn('regionCmab', experiment.__dict__)
+        self.assertFalse(hasattr(experiment, 'regionCmab'))
+
+    def test_cmab_field_population__region_cmab_takes_precedence_over_cmab(self):
+        """ Test that regionCmab wins when an experiment has both cmab and regionCmab. """
+
+        config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+        config_dict['experiments'][0]['cmab'] = {'attributeIds': ['808797688'], 'trafficAllocation': 4000}
+        config_dict['experiments'][0]['regionCmab'] = {'attributeIds': ['808797689'], 'trafficAllocation': 6000}
+        config_dict['experiments'][0]['trafficAllocation'] = []
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        experiment = opt_obj.config_manager.get_config().get_experiment_from_key('test_experiment')
+
+        self.assertEqual(
+            {'attributeIds': ['808797689'], 'trafficAllocation': 6000, 'useRegion': True},
+            experiment.cmab
+        )
+        self.assertNotIn('regionCmab', experiment.__dict__)
+
+    def test_cmab_field_population__null_region_cmab_falls_back_to_cmab(self):
+        """ Test that a null regionCmab is ignored and cmab is used without the region. """
+
+        config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+        config_dict['experiments'][0]['cmab'] = {'attributeIds': ['808797688'], 'trafficAllocation': 4000}
+        config_dict['experiments'][0]['regionCmab'] = None
+        config_dict['experiments'][0]['trafficAllocation'] = []
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        experiment = opt_obj.config_manager.get_config().get_experiment_from_key('test_experiment')
+
+        self.assertEqual(
+            {'attributeIds': ['808797688'], 'trafficAllocation': 4000, 'useRegion': False},
+            experiment.cmab
+        )
+
+    def test_cmab_field_population__malformed_region_cmab_falls_back_to_cmab(self):
+        """ Test that a regionCmab that is not an object is ignored and cmab is used without the region. """
+
+        config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+        config_dict['experiments'][0]['cmab'] = {'attributeIds': ['808797688'], 'trafficAllocation': 4000}
+        config_dict['experiments'][0]['regionCmab'] = ['bad']
+        config_dict['experiments'][0]['trafficAllocation'] = []
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        project_config = opt_obj.config_manager.get_config()
+
+        self.assertTrue(opt_obj.is_valid)
+        self.assertIsNotNone(project_config)
+        experiment = project_config.get_experiment_from_key('test_experiment')
+        self.assertEqual(
+            {'attributeIds': ['808797688'], 'trafficAllocation': 4000, 'useRegion': False},
+            experiment.cmab
+        )
+
+    def test_cmab_field_population__malformed_cmab_without_region_cmab(self):
+        """ Test that a cmab that is not an object leaves the experiment without cmab config. """
+
+        config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+        config_dict['experiments'][0]['cmab'] = 'x'
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        project_config = opt_obj.config_manager.get_config()
+
+        self.assertTrue(opt_obj.is_valid)
+        self.assertIsNotNone(project_config)
+        experiment = project_config.get_experiment_from_key('test_experiment')
+        self.assertIsNone(experiment.cmab)
+
+    def test_cmab_field_population__malformed_region_cmab_without_cmab(self):
+        """ Test that a regionCmab that is not an object, with no cmab, leaves the experiment without cmab config. """
+
+        for malformed_value in [['bad'], 'x', 5, True]:
+            with self.subTest(region_cmab=malformed_value):
+                config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+                config_dict['experiments'][0]['regionCmab'] = malformed_value
+
+                opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+                project_config = opt_obj.config_manager.get_config()
+
+                self.assertTrue(opt_obj.is_valid)
+                self.assertIsNotNone(project_config)
+                experiment = project_config.get_experiment_from_key('test_experiment')
+                self.assertIsNone(experiment.cmab)
+
+    def test_cmab_field_population__empty_region_cmab_falls_back_to_cmab(self):
+        """ Test that an empty regionCmab object is ignored and cmab is used without the region. """
+
+        config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+        config_dict['experiments'][0]['cmab'] = {'attributeIds': ['808797688'], 'trafficAllocation': 4000}
+        config_dict['experiments'][0]['regionCmab'] = {}
+        config_dict['experiments'][0]['trafficAllocation'] = []
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        experiment = opt_obj.config_manager.get_config().get_experiment_from_key('test_experiment')
+
+        self.assertEqual(
+            {'attributeIds': ['808797688'], 'trafficAllocation': 4000, 'useRegion': False},
+            experiment.cmab
+        )
+
+    def test_cmab_field_population__neither_cmab_nor_region_cmab(self):
+        """ Test that an experiment without cmab or regionCmab has no cmab config. """
+
+        opt_obj = optimizely.Optimizely(json.dumps(self.config_dict_with_multiple_experiments))
+        experiment = opt_obj.config_manager.get_config().get_experiment_from_key('test_experiment')
+
+        self.assertIsNone(experiment.cmab)
+        self.assertNotIn('regionCmab', experiment.__dict__)
+
+    def test_cmab_field_population__does_not_mutate_datafile(self):
+        """ Test that building the cmab config leaves the parsed datafile dicts untouched. """
+
+        config_dict = copy.deepcopy(self.config_dict_with_multiple_experiments)
+        config_dict['experiments'][0]['regionCmab'] = {'attributeIds': ['808797689'], 'trafficAllocation': 6000}
+        config_dict['experiments'][0]['trafficAllocation'] = []
+        config_dict['experiments'][1]['cmab'] = {'attributeIds': ['808797688'], 'trafficAllocation': 4000}
+        config_dict['experiments'][1]['trafficAllocation'] = []
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        project_config = opt_obj.config_manager.get_config()
+
+        self.assertEqual(
+            {'attributeIds': ['808797689'], 'trafficAllocation': 6000},
+            project_config.experiments[0]['regionCmab']
+        )
+        self.assertNotIn('cmab', project_config.experiments[0])
+        self.assertEqual(
+            {'attributeIds': ['808797688'], 'trafficAllocation': 4000},
+            project_config.experiments[1]['cmab']
+        )
+
+    def test_experiment_entity__region_cmab_does_not_mutate_input(self):
+        """ Test that Experiment builds a new cmab dict instead of mutating the given cmab or regionCmab. """
+
+        cmab = {'attributeIds': ['1'], 'trafficAllocation': 1000}
+        region_cmab = {'attributeIds': ['2'], 'trafficAllocation': 2000}
+
+        experiment = entities.Experiment(
+            id='exp_id',
+            key='exp_key',
+            status='Running',
+            audienceIds=[],
+            variations=[],
+            forcedVariations={},
+            trafficAllocation=[],
+            layerId='layer_id',
+            cmab=cmab,
+            regionCmab=region_cmab,
+        )
+
+        self.assertEqual({'attributeIds': ['2'], 'trafficAllocation': 2000, 'useRegion': True}, experiment.cmab)
+        self.assertIsNot(region_cmab, experiment.cmab)
+        self.assertEqual({'attributeIds': ['1'], 'trafficAllocation': 1000}, cmab)
+        self.assertEqual({'attributeIds': ['2'], 'trafficAllocation': 2000}, region_cmab)
+
+    def test_cmab_field_population__region_cmab_in_group_and_rollout_experiments(self):
+        """ Test that regionCmab is applied to experiments in groups and rollouts. """
+
+        config_dict = copy.deepcopy(self.config_dict_with_features)
+        config_dict['groups'][0]['experiments'][0]['regionCmab'] = {
+            'attributeIds': ['111094'], 'trafficAllocation': 5000
+        }
+        config_dict['groups'][0]['experiments'][1]['cmab'] = {
+            'attributeIds': ['111094'], 'trafficAllocation': 3000
+        }
+        config_dict['rollouts'][1]['experiments'][0]['regionCmab'] = {
+            'attributeIds': ['111094'], 'trafficAllocation': 7000
+        }
+
+        opt_obj = optimizely.Optimizely(json.dumps(config_dict))
+        project_config = opt_obj.config_manager.get_config()
+
+        group_region_experiment = project_config.experiment_id_map['32222']
+        self.assertEqual(
+            {'attributeIds': ['111094'], 'trafficAllocation': 5000, 'useRegion': True},
+            group_region_experiment.cmab
+        )
+        self.assertNotIn('regionCmab', group_region_experiment.__dict__)
+        self.assertEqual('19228', group_region_experiment.groupId)
+
+        group_cmab_experiment = project_config.experiment_id_map['32223']
+        self.assertEqual(
+            {'attributeIds': ['111094'], 'trafficAllocation': 3000, 'useRegion': False},
+            group_cmab_experiment.cmab
+        )
+
+        rollout_experiment = project_config.experiment_id_map['211127']
+        self.assertEqual(
+            {'attributeIds': ['111094'], 'trafficAllocation': 7000, 'useRegion': True},
+            rollout_experiment.cmab
+        )
+        self.assertNotIn('regionCmab', rollout_experiment.__dict__)
 
     def test_init__with_v4_datafile(self):
         """ Test that on creating object, properties are initiated correctly for version 4 datafile. """
