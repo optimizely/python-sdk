@@ -1,4 +1,4 @@
-# Copyright 2021-2022, Optimizely
+# Copyright 2021-2022, 2026, Optimizely
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -1706,8 +1706,6 @@ class UserContextTest(base.BaseTest):
         self.assertEqual(decide_decision.user_context.get_user_attributes(), {})
 
         expected_reasons = [
-            'Invalid variation is mapped to flag (test_feature_in_experiment), rule (test_experiment) '
-            'and user (test_user) in the forced decision map.',
             'Invalid variation is mapped to flag (test_feature_in_experiment), rule (test_experiment) '
             'and user (test_user) in the forced decision map.',
             'Evaluating audiences for experiment "test_experiment": [].',
