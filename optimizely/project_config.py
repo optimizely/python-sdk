@@ -21,7 +21,7 @@ from .helpers import enums
 from .helpers import types
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from .logger import Logger
     from .helpers.types import VariationDict
 

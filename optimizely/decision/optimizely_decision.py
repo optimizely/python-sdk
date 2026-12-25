@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Optional, Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from optimizely.optimizely_user_context import OptimizelyUserContext
 
 

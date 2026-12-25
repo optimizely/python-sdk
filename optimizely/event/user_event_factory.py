@@ -20,7 +20,7 @@ from optimizely.helpers import enums
 
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from optimizely.optimizely_user_context import UserAttributes
     from optimizely.project_config import ProjectConfig
     from optimizely.entities import Experiment, Variation, Holdout

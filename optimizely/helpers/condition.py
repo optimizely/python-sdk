@@ -24,7 +24,7 @@ from .enums import VersionType
 
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from optimizely.logger import Logger
 
 

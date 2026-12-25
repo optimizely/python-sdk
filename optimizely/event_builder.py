@@ -23,7 +23,7 @@ from .helpers import event_tag_utils
 from .helpers import validator
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from .entities import Experiment
     from .optimizely_user_context import UserAttributes
     from .project_config import ProjectConfig

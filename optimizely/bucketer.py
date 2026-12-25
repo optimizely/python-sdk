@@ -19,7 +19,7 @@ from .lib import pymmh3 as mmh3
 
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from .project_config import ProjectConfig
     from .entities import Experiment, Variation, Holdout
     from .helpers.types import TrafficAllocation

@@ -33,7 +33,7 @@ from .optimizely_config import OptimizelyConfig, OptimizelyConfigService
 
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from requests.models import CaseInsensitiveDict
 
 
