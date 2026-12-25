@@ -23,7 +23,7 @@ from . import payload
 from . import user_event
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from optimizely.project_config import ProjectConfig
     from optimizely.optimizely_user_context import UserAttributes
     from optimizely.logger import Logger
@@ -172,7 +172,7 @@ class EventFactory:
     def build_attribute_list(
         attributes: Optional[UserAttributes], project_config: ProjectConfig
     ) -> list[payload.VisitorAttribute]:
-        """ Create Vistor Attribute List.
+        """ Create Visitor Attribute List.
 
     Args:
       attributes: Dict representing user attributes and values which need to be recorded or None.

@@ -29,7 +29,7 @@ from .cmab.cmab_service import DefaultCmabService, CmabDecision
 from optimizely.helpers.enums import Errors
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from .project_config import ProjectConfig
     from .logger import Logger
 

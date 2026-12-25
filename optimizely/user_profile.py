@@ -16,7 +16,7 @@ from typing import Any, Optional, Final, TYPE_CHECKING
 from . import logger as _logging
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from .entities import Experiment, Variation
     from optimizely.error_handler import BaseErrorHandler
 

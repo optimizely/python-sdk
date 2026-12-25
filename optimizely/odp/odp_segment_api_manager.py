@@ -106,7 +106,7 @@ from optimizely.helpers.enums import Errors, OdpSegmentApiConfig
 
 
 class OdpSegmentApiManager:
-    """Interface for manging the fetching of audience segments."""
+    """Interface for managing the fetching of audience segments."""
 
     def __init__(self, logger: Optional[optimizely_logger.Logger] = None, timeout: Optional[int] = None):
         self.logger = logger or optimizely_logger.NoOpLogger()
@@ -121,8 +121,8 @@ class OdpSegmentApiManager:
             api_key: public api key
             api_host: domain url of the host
             user_key: vuid or fs_user_id (client device id or fullstack id)
-            user_value: vaue of user_key
-            segments_to_check: lit of segments to check
+            user_value: value of user_key
+            segments_to_check: list of segments to check
 
         Returns:
             Audience segments from GraphQL.

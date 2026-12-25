@@ -19,7 +19,7 @@ from optimizely import version
 
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from optimizely.entities import Experiment, Variation, Event, Holdout
     from optimizely.event.payload import VisitorAttribute
     from optimizely.helpers.event_tag_utils import EventTags

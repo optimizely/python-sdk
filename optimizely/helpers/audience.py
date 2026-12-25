@@ -20,7 +20,7 @@ from . import condition_tree_evaluator
 from optimizely import optimizely_user_context
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from optimizely.project_config import ProjectConfig
     from optimizely.logger import Logger
     from optimizely.helpers.enums import ExperimentAudienceEvaluationLogs, RolloutRuleAudienceEvaluationLogs

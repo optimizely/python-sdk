@@ -26,7 +26,7 @@ from ..odp.odp_event_manager import OdpEventManager
 from ..odp.odp_segment_manager import OdpSegmentManager
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from optimizely.logger import Logger
     from optimizely.event_dispatcher import CustomEventDispatcher
     from optimizely.error_handler import BaseErrorHandler

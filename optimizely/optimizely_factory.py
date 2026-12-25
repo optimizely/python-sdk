@@ -27,7 +27,7 @@ from .cmab.cmab_client import DefaultCmabClient, CmabRetryConfig
 from .cmab.cmab_service import DefaultCmabService, CmabCacheValue, DEFAULT_CMAB_CACHE_TIMEOUT, DEFAULT_CMAB_CACHE_SIZE
 
 if TYPE_CHECKING:
-    # prevent circular dependenacy by skipping import at runtime
+    # prevent circular dependency by skipping import at runtime
     from .user_profile import UserProfileService
 
 
